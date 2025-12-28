@@ -1,0 +1,105 @@
+// src/App.jsx
+import React from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+
+// Layouts
+import DashboardLayout from './layouts/DashboardLayout';
+import AdminLayout from './layouts/AdminLayout';
+import LandingLayout from './layouts/LandingLayout';
+
+// Pages
+import Login from './pages/auth/Login';
+import Home from './pages/Home';
+import About from './pages/About';
+import Contact from './pages/Contact';
+import StoreList from './pages/admin/StoreList';
+import CreateStore from './pages/admin/CreateStore';
+import EditStore from './pages/admin/EditStore';
+import AdminDashboard from './pages/admin/AdminDashboard';
+import UserList from './pages/admin/UserList';
+import AnalyticsDashboard from './pages/admin/AnalyticsDashboard';
+import Sales from './pages/sales/Sales';
+import MedicineList from './pages/inventory/MedicineList';
+import StoreDashboard from './pages/dashboard/StoreDashboard';
+import Suppliers from './pages/suppliers/Suppliers';
+import Customers from './pages/customers/Customers';
+import Settings from './pages/dashboard/Settings';
+import Notifications from './pages/dashboard/Notifications';
+import StaffManagement from './pages/staff/StaffManagement';
+import Reports from './pages/reports/Reports';
+import MySubscription from './pages/subscription/MySubscription';
+import AdminSubscriptions from './pages/admin/AdminSubscriptions';
+import AdminPayments from './pages/admin/AdminPayments';
+import AdminProfile from './pages/admin/AdminProfile';
+
+// Routes
+import ProtectedRoute from './routes/ProtectedRoute';
+import AdminRoute from './routes/AdminRoute';
+import StoreRoute from './routes/StoreRoute';
+
+// Hooks
+import { useOfflineSync } from './hooks/useOfflineSync';
+
+function App() {
+  useOfflineSync();
+
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route element={<LandingLayout />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/contact" element={<Contact />} />
+        </Route>
+
+        <Route path="/auth/login" element={<Login />} />
+
+        {/* Admin Routes */}
+        <Route
+          path="/admin"
+          element={
+            <AdminRoute>
+              <AdminLayout />
+            </AdminRoute>
+          }
+        >
+          <Route index element={<AdminDashboard />} />
+          <Route path="analytics" element={<AnalyticsDashboard />} />
+          <Route path="stores" element={<StoreList />} />
+          <Route path="stores/create" element={<CreateStore />} />
+          <Route path="stores/edit/:id" element={<EditStore />} />
+          <Route path="users" element={<UserList />} />
+          <Route path="subscriptions" element={<AdminSubscriptions />} />
+          <Route path="payments" element={<AdminPayments />} />
+          <Route path="profile" element={<AdminProfile />} />
+        </Route>
+
+        {/* Store Routes */}
+        <Route
+          path="/dashboard"
+          element={
+            <StoreRoute>
+              <DashboardLayout />
+            </StoreRoute>
+          }
+        >
+          <Route index element={<StoreDashboard />} />
+          <Route path="medicines" element={<MedicineList />} />
+          <Route path="sales" element={<Sales />} />
+          <Route path="suppliers" element={<Suppliers />} />
+          <Route path="customers" element={<Customers />} />
+          <Route path="staff" element={<StaffManagement />} />
+          <Route path="reports" element={<Reports />} />
+          <Route path="notifications" element={<Notifications />} />
+          <Route path="subscription" element={<MySubscription />} />
+          <Route path="settings" element={<Settings />} />
+        </Route>
+
+        {/* Catch-all */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
+  );
+}
+
+export default App;

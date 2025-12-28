@@ -1,0 +1,65 @@
+// models/Supplier.js
+import mongoose from 'mongoose';
+
+const SupplierSchema = new mongoose.Schema({
+  storeId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Store',
+    required: true,
+  },
+  name: {
+    type: String,
+    required: [true, 'Contact person name is required'],
+    trim: true,
+    maxlength: 100,
+  },
+  company: {
+    type: String,
+    required: [true, 'Company name is required'],
+    trim: true,
+    maxlength: 100,
+  },
+  phone: {
+    type: String,
+    required: [true, 'Phone number is required'],
+    trim: true,
+    match: [/^[+]?[0-9\s\-()]{10,20}$/, 'Please enter a valid phone number'],
+  },
+  email: {
+    type: String,
+    lowercase: true,
+    match: [/^\w+([-.]?\w+)*@\w+([-.]?\w+)*\.\w{2,}$/i, 'Invalid email'],
+  },
+  address: {
+    type: String,
+    trim: true,
+  },
+  notes: {
+    type: String,
+    maxlength: 500,
+  },
+  isActive: {
+    type: Boolean,
+    default: true,
+  },
+  createdAt: {
+    type: Date,
+    default: Date.now,
+  },
+  updatedAt: {
+    type: Date,
+    default: Date.now,
+  },
+});
+
+// Pre-save middleware
+SupplierSchema.pre('save', async function () {
+  this.updatedAt = Date.now();
+});
+
+// Indexes
+SupplierSchema.index({ storeId: 1, name: 1 });
+SupplierSchema.index({ storeId: 1, company: 1 });
+SupplierSchema.index({ storeId: 1, phone: 1 });
+
+export default mongoose.model('Supplier', SupplierSchema);

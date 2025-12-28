@@ -1,0 +1,446 @@
+// controllers/subscriptionController.js
+import SubscriptionPlan from '../models/SubscriptionPlan.js';
+import Subscription from '../models/Subscription.js';
+import Payment from '../models/Payment.js';
+import Store from '../models/Store.js';
+import Notification from '../models/Notification.js';
+import { createNotification } from '../services/notificationService.js';
+import { body, validationResult } from 'express-validator';
+
+// ============ SUPER ADMIN FUNCTIONS ============
+
+export const createPlan = async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ errors: errors.array() });
+    }
+
+    const { name, duration, durationType, price, features, maxStaff, maxMedicines, isActive = true } = req.body;
+
+    try {
+        const plan = new SubscriptionPlan({
+            name,
+            duration,
+            durationType,
+            price,
+            features: features || [],
+            maxStaff: maxStaff || 2,
+            maxMedicines: maxMedicines || 500,
+            isActive
+        });
+
+        await plan.save();
+        res.status(201).json({ msg: 'Subscription plan created successfully', plan });
+    } catch (err) {
+        console.error('Create Plan Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+export const getAllPlans = async (req, res) => {
+    try {
+        // Super Admin sees all plans
+        const plans = await SubscriptionPlan.find().sort({ price: 1 });
+        res.json({ plans });
+    } catch (err) {
+        console.error('Get Plans Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+export const updatePlan = async (req, res) => {
+    const { id } = req.params;
+    const updates = req.body;
+
+    try {
+        const plan = await SubscriptionPlan.findByIdAndUpdate(id, updates, { new: true });
+        if (!plan) {
+            return res.status(404).json({ msg: 'Plan not found' });
+        }
+        res.json({ msg: 'Plan updated successfully', plan });
+    } catch (err) {
+        console.error('Update Plan Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ NEW: Super Admin - Update Subscription
+export const updateSubscription = async (req, res) => {
+    const { id } = req.params;
+    const updates = req.body;
+
+    try {
+        const subscription = await Subscription.findById(id);
+        if (!subscription) return res.status(404).json({ msg: 'Subscription not found' });
+
+        // Apply allowed updates only
+        const allowed = ['status', 'endDate', 'autoRenew', 'gracePeriodDays', 'nextPaymentDate', 'planId'];
+        allowed.forEach((field) => {
+            if (updates[field] !== undefined) {
+                // convert date strings to Date objects where appropriate
+                if (['endDate', 'nextPaymentDate'].includes(field)) {
+                    subscription[field] = updates[field] ? new Date(updates[field]) : null;
+                } else {
+                    subscription[field] = updates[field];
+                }
+            }
+        });
+
+        // persist changes
+        await subscription.save();
+
+        // Reflect changes on the store
+        const store = await Store.findById(subscription.storeId);
+        if (store) {
+            if (subscription.status === 'active') {
+                store.subscriptionId = subscription._id;
+                store.subscriptionStatus = 'active';
+                store.subscriptionExpiryDate = subscription.endDate || store.subscriptionExpiryDate;
+                store.isBlocked = false;
+                store.gracePeriodEndDate = null;
+            } else if (subscription.status === 'grace_period') {
+                store.subscriptionStatus = 'grace_period';
+                // if gracePeriodDays is set on subscription, compute gracePeriodEndDate
+                if (subscription.gracePeriodDays) {
+                    store.gracePeriodEndDate = new Date(subscription.endDate.getTime() + subscription.gracePeriodDays * 24 * 60 * 60 * 1000);
+                }
+                store.isBlocked = false;
+            } else if (subscription.status === 'expired' || subscription.status === 'blocked') {
+                store.subscriptionStatus = subscription.status;
+                store.subscriptionExpiryDate = subscription.endDate || store.subscriptionExpiryDate;
+                store.isBlocked = true;
+            }
+            await store.save();
+
+            // Notify store owner about the change (and send email)
+            try {
+                await createNotification({
+                    storeId: store._id,
+                    recipientId: store.ownerId,
+                    role: 'owner',
+                    type: 'subscription',
+                    title: 'Subscription Updated',
+                    message: `Your subscription status is now ${subscription.status}`,
+                    actionUrl: '/subscription'
+                });
+            } catch (notifErr) {
+                console.error('Notification Save Error:', notifErr.message);
+            }
+        }
+
+        res.json({ msg: 'Subscription updated successfully', subscription });
+    } catch (err) {
+        console.error('Update Subscription Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+// ✅ CRITICAL FIX: Assign Plan with Grace Period Support
+export const assignPlanToStore = async (req, res) => {
+    const { storeId, planId } = req.body;
+
+    try {
+        const [plan, store] = await Promise.all([
+            SubscriptionPlan.findById(planId),
+            Store.findById(storeId)
+        ]);
+
+        if (!plan) return res.status(404).json({ msg: 'Plan not found' });
+        if (!store) return res.status(404).json({ msg: 'Store not found' });
+
+        // Calculate dates
+        const startDate = new Date();
+        const endDate = new Date(startDate);
+        endDate.setDate(endDate.getDate() + plan.duration);
+
+        // Create subscription
+        const subscription = new Subscription({
+            storeId,
+            planId,
+            startDate,
+            endDate,
+            status: 'active',
+            autoRenew: false,
+            gracePeriodDays: 7, // Default grace period
+            nextPaymentDate: endDate
+        });
+
+        await subscription.save();
+
+        // Update store
+        store.subscriptionId = subscription._id;
+        store.subscriptionStatus = 'active';
+        store.subscriptionExpiryDate = endDate;
+        store.gracePeriodEndDate = null; // Clear previous grace period
+        store.isBlocked = false;
+        await store.save();
+
+        res.status(201).json({
+            msg: 'Plan assigned successfully',
+            subscription
+        });
+    } catch (err) {
+        console.error('Assign Plan Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+export const getAllSubscriptions = async (req, res) => {
+    try {
+        const subscriptions = await Subscription.find()
+            .populate('storeId', 'name address phone subscriptionStatus')
+            .populate('planId', 'name price durationType')
+            .sort({ createdAt: -1 });
+
+        res.json({ subscriptions });
+    } catch (err) {
+        console.error('Get Subscriptions Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+export const getAllPayments = async (req, res) => {
+    try {
+        const payments = await Payment.find()
+            .populate('storeId', 'name phone')
+            .populate('planId', 'name price')
+            .sort({ createdAt: -1 });
+        res.json({ payments });
+    } catch (err) {
+        console.error('Get All Payments Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ============ STORE OWNER FUNCTIONS ============
+
+export const getMySubscription = async (req, res) => {
+    const storeId = req.storeId;
+
+    try {
+        // ✅ Include grace_period in active subscriptions
+        const subscription = await Subscription.findOne({
+            storeId,
+            status: { $in: ['active', 'grace_period'] }
+        })
+            .populate('planId', 'name price durationType features maxStaff')
+            .sort({ createdAt: -1 });
+
+        if (!subscription) {
+            return res.json({
+                subscription: null,
+                status: 'trial',
+                msg: 'No active subscription'
+            });
+        }
+
+        const daysRemaining = Math.ceil((subscription.endDate - new Date()) / (1000 * 60 * 60 * 24));
+        const isExpiringSoon = daysRemaining <= 7;
+
+        res.json({
+            subscription,
+            status: subscription.status,
+            daysRemaining,
+            isExpiringSoon,
+            isTrial: false
+        });
+    } catch (err) {
+        console.error('Get My Subscription Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+export const getAvailablePlans = async (req, res) => {
+    try {
+        // ✅ Only show active plans to store owners
+        const plans = await SubscriptionPlan.find({ isActive: true }).sort({ price: 1 });
+        res.json({ plans });
+    } catch (err) {
+        console.error('Get Available Plans Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ CRITICAL FIX: Secure Manual Payment Request
+export const requestManualPayment = async (req, res) => {
+    const { planId, transactionId, notes } = req.body;
+    const storeId = req.storeId;
+
+    // ✅ Validate inputs
+    if (!storeId) return res.status(403).json({ msg: 'Store ID lookup failed. Please re-login.' });
+    if (!planId) return res.status(400).json({ msg: 'Plan ID is required' });
+    if (!transactionId) return res.status(400).json({ msg: 'Transaction ID is required' });
+
+    try {
+        if (!planId.match(/^[0-9a-fA-F]{24}$/)) {
+            return res.status(400).json({ msg: 'Invalid Plan ID' });
+        }
+
+        const plan = await SubscriptionPlan.findById(planId);
+        if (!plan) return res.status(404).json({ msg: 'Plan not found' });
+
+        // ✅ Prevent duplicate transaction IDs
+        const existingPayment = await Payment.findOne({ transactionId });
+        if (existingPayment) {
+            return res.status(400).json({ msg: 'Transaction ID already used' });
+        }
+
+        const startDate = new Date();
+        const endDate = new Date(startDate);
+        endDate.setDate(endDate.getDate() + plan.duration);
+
+        // Create subscription (pending activation)
+        const subscription = new Subscription({
+            storeId,
+            planId,
+            startDate,
+            endDate,
+            status: 'active', // Will be verified by admin
+            nextPaymentDate: endDate
+        });
+
+        await subscription.save();
+
+        // Create payment record
+        const payment = new Payment({
+            storeId,
+            subscriptionId: subscription._id,
+            planId,
+            amount: plan.price,
+            paymentMethod: 'manual',
+            transactionId,
+            status: 'pending',
+            transactionId,
+            status: 'pending',
+            notes,
+            receiptUrl: req.file ? req.file.path.replace(/\\/g, '/') : null, // ✅ Fix Windows paths
+            senderPhone: req.body.senderPhone, // ✅ Save sender info
+            senderEmail: req.body.senderEmail
+        });
+
+        await payment.save();
+
+        // ✅ Notify Super Admins
+        const store = await Store.findById(storeId);
+        const notification = new Notification({
+            role: 'superAdmin', // Target all admins
+            type: 'payment_received',
+            message: `New payment request from ${store?.name || 'Store'} for ${plan.name} plan`,
+            link: '/admin/payments'
+        });
+        await notification.save();
+
+        res.status(201).json({
+            msg: 'Payment request submitted. Awaiting admin verification.',
+            paymentId: payment._id,
+            subscriptionId: subscription._id
+        });
+    } catch (err) {
+        console.error('Request Manual Payment Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+export const getPaymentHistory = async (req, res) => {
+    const storeId = req.storeId;
+
+    try {
+        const payments = await Payment.find({ storeId })
+            .populate('planId', 'name durationType')
+            .sort({ createdAt: -1 });
+
+        res.json({ payments });
+    } catch (err) {
+        console.error('Get Payment History Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ CRITICAL FIX: Secure Manual Payment Verification
+export const verifyManualPayment = async (req, res) => {
+    const { paymentId } = req.params;
+    const { status } = req.body;
+
+    // ✅ Validate status
+    if (!['completed', 'failed'].includes(status)) {
+        return res.status(400).json({ msg: 'Invalid status. Use "completed" or "failed"' });
+    }
+
+    try {
+        const payment = await Payment.findById(paymentId);
+        if (!payment) return res.status(404).json({ msg: 'Payment not found' });
+
+        // ✅ Prevent re-processing
+        if (payment.status !== 'pending') {
+            return res.status(400).json({
+                msg: 'Payment already processed',
+                currentStatus: payment.status
+            });
+        }
+
+        payment.status = status;
+        payment.paymentDate = status === 'completed' ? new Date() : null;
+        await payment.save();
+
+        if (status === 'completed') {
+            const [subscription, store] = await Promise.all([
+                Subscription.findById(payment.subscriptionId),
+                Store.findById(payment.storeId)
+            ]);
+
+            if (subscription && store) {
+                subscription.status = 'active';
+                subscription.lastPaymentDate = new Date();
+                await subscription.save();
+
+                store.subscriptionId = subscription._id;
+                store.subscriptionStatus = 'active';
+                store.subscriptionExpiryDate = subscription.endDate;
+                store.isBlocked = false;
+                await store.save();
+            }
+        }
+
+        res.json({
+            msg: `Payment ${status}`,
+            paymentId: payment._id,
+            status: payment.status
+        });
+    } catch (err) {
+        console.error('Verify Payment Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+export const deleteSubscription = async (req, res) => {
+    const { id } = req.params;
+    try {
+        const subscription = await Subscription.findById(id);
+        if (!subscription) return res.status(404).json({ msg: 'Subscription not found' });
+
+        // Delete associated payments
+        await Payment.deleteMany({ subscriptionId: id });
+
+        // Reset store status if active
+        const store = await Store.findById(subscription.storeId);
+        if (store) {
+            store.subscriptionStatus = 'expired';
+            store.isBlocked = true;
+            store.subscriptionId = null;
+            await store.save();
+        }
+
+        await Subscription.findByIdAndDelete(id);
+        res.json({ msg: 'Subscription deleted successfully' });
+    } catch (err) {
+        console.error('Delete Subscription Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// Validation middleware
+export const validatePlan = [
+    body('name').isIn(['Standard Plan', 'Professional Plan', 'Enterprise Plan']).withMessage('Invalid plan name'),
+    body('duration').isInt({ min: 1 }).withMessage('Duration must be at least 1 day'),
+    body('durationType').isIn(['monthly', '3-months', '6-months', 'yearly']).withMessage('Invalid duration type'),
+    body('price').isFloat({ min: 0 }).withMessage('Price must be a positive number')
+];

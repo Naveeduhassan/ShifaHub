@@ -1,0 +1,263 @@
+// src/pages/dashboard/StoreDashboard.jsx
+import React from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { motion } from 'framer-motion';
+import {
+    LayoutDashboard,
+    TrendingUp,
+    ShoppingCart,
+    Package,
+    AlertTriangle,
+    ArrowUpRight,
+    ArrowDownRight,
+    Calendar,
+    Users,
+    Clock
+} from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import { useNavigate } from 'react-router-dom';
+import api from '../../utils/axios';
+
+const StoreDashboard = () => {
+    const { t, i18n } = useTranslation();
+    const isRtl = i18n.language === 'ur';
+    const navigate = useNavigate();
+
+    const { data: stats, isLoading: statsLoading } = useQuery({
+        queryKey: ['store-stats'],
+        queryFn: async () => {
+            const res = await api.get('/store/stats');
+            return res.data;
+        }
+    });
+
+    const { data: recentSales, isLoading: salesLoading } = useQuery({
+        queryKey: ['recent-sales'],
+        queryFn: async () => {
+            const res = await api.get('/sale', { params: { limit: 5 } });
+            return res.data.sales;
+        }
+    });
+
+    const { data: expiringMedicines, isLoading: expiryLoading, refetch: refetchExpiringMedicines } = useQuery({
+        queryKey: ['expiring-medicines'],
+        queryFn: async () => {
+            const res = await api.get('/medicine/medicines/expiring');
+            return res.data.medicines;
+        }
+    });
+
+    const statCards = [
+        { label: t('todaySales'), value: `PKR ${stats?.todaySales?.toLocaleString() || 0}`, icon: TrendingUp, delta: stats?.todayCount + ' sales', positive: true, color: 'text-shifa-blue', bg: 'bg-blue-50', path: '/dashboard/sales' },
+        { label: t('monthlySales'), value: `PKR ${stats?.monthlySales?.toLocaleString() || 0}`, icon: ShoppingCart, delta: '+5.4%', positive: true, color: 'text-shifa-green', bg: 'bg-green-50', path: '/dashboard/sales' },
+        { label: t('lowStock'), value: stats?.lowStockCount || 0, icon: Package, delta: 'Check soon', positive: false, color: 'text-red-500', bg: 'bg-red-50', path: '/dashboard/medicines' },
+        { label: t('expiringSoon'), value: stats?.expiringCount || 0, icon: AlertTriangle, delta: `${stats?.alertDays || 30} days`, positive: false, color: 'text-amber-500', bg: 'bg-amber-50', path: '/dashboard/medicines' }
+    ];
+
+    return (
+        <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className={`space-y-8 ${isRtl ? 'font-urdu text-right' : ''}`}
+            dir={isRtl ? 'rtl' : 'ltr'}
+        >
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+                <div>
+                    <h1 className="text-4xl font-black text-slate-900 tracking-tight flex items-center gap-3">
+                        <LayoutDashboard className="text-shifa-blue w-10 h-10" />
+                        {t('dashboard')}
+                    </h1>
+                    <p className="text-slate-500 font-medium mt-1 ml-1 flex items-center gap-2">
+                        {t('welcomeBack')}
+                        <span className="w-1.5 h-1.5 rounded-full bg-shifa-green" />
+                        <span className="text-shifa-green font-bold">{t('liveUpdates')}</span>
+                    </p>
+                </div>
+
+                <div className="bg-white px-6 py-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
+                    <div className={isRtl ? 'text-left' : 'text-right'}>
+                        <p className="text-xs font-black text-slate-400 uppercase tracking-widest leading-none mb-1">{t('currentTime')}</p>
+                        <p className="text-lg font-black text-slate-900 leading-none">
+                            {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </p>
+                    </div>
+                    <div className="w-10 h-10 bg-slate-50 rounded-xl flex items-center justify-center border border-slate-100">
+                        <Clock className="text-slate-400 w-5 h-5" />
+                    </div>
+                </div>
+            </div>
+
+            {/* Subscription Alert Banner */}
+            {stats?.subscriptionAlert && (
+                <motion.div
+                    initial={{ opacity: 0, scale: 0.95 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    className={`p-4 rounded-xl border flex items-center justify-between gap-4 ${stats.subscriptionAlert.type === 'danger'
+                        ? 'bg-rose-50 border-rose-200 text-rose-800'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                        }`}
+                >
+                    <div className="flex items-center gap-3">
+                        <AlertTriangle className="w-6 h-6 shrink-0" />
+                        <div>
+                            <p className="font-bold">{stats.subscriptionAlert.type === 'danger' ? 'Subscription Expired' : 'Action Required'}</p>
+                            <p className="text-sm">{stats.subscriptionAlert.message}</p>
+                        </div>
+                    </div>
+                    <button
+                        onClick={() => navigate(stats.subscriptionAlert.link)}
+                        className={`px-4 py-2 rounded-lg text-sm font-bold whitespace-nowrap transition-colors ${stats.subscriptionAlert.type === 'danger'
+                            ? 'bg-rose-600 text-white hover:bg-rose-700'
+                            : 'bg-amber-500 text-white hover:bg-amber-600'
+                            }`}
+                    >
+                        {isRtl ? 'ابھی تجدید کریں' : 'Renew Now'}
+                    </button>
+                </motion.div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                {statCards.map((stat, i) => (
+                    <motion.div
+                        key={i}
+                        whileHover={{ y: -5 }}
+                        className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-xl shadow-slate-200/40 relative overflow-hidden group cursor-pointer"
+                        onClick={() => navigate(stat.path)}
+                    >
+                        <div className={`absolute top-0 right-0 w-24 h-24 ${stat.bg} rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity`} />
+                        <div className="relative z-10">
+                            <div className="flex items-center justify-between mb-6">
+                                <div className={`w-14 h-14 ${stat.bg} rounded-3xl flex items-center justify-center shadow-lg shadow-black/5`}>
+                                    <stat.icon className={`w-7 h-7 ${stat.color}`} />
+                                </div>
+                                <div className={`flex items-center gap-1 text-xs font-black uppercase tracking-wider ${stat.positive ? 'text-shifa-green' : 'text-slate-400'}`}>
+                                    {stat.positive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
+                                    {stat.delta}
+                                </div>
+                            </div>
+                            <p className="text-slate-500 font-bold text-sm uppercase tracking-widest">{stat.label}</p>
+                            <p className="text-2xl font-black text-slate-900 mt-1">{stat.value}</p>
+                        </div>
+                    </motion.div>
+                ))}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                {/* Recent Activity */}
+                <div className="lg:col-span-2 bg-white rounded-[2.5rem] border border-slate-100 shadow-xl shadow-slate-200/40 p-8">
+                    <div className="flex items-center justify-between mb-8">
+                        <div>
+                            <h3 className="text-2xl font-black text-slate-800 tracking-tight">{t('recentSales')}</h3>
+                            <p className="text-slate-400 text-sm font-bold">{t('realTimeLog')}</p>
+                        </div>
+                        <button
+                            onClick={() => navigate('/dashboard/sales')}
+                            className="text-shifa-blue font-black text-sm uppercase tracking-widest hover:underline"
+                        >
+                            {t('viewAll')}
+                        </button>
+                    </div>
+
+                    <div className="space-y-4">
+                        {salesLoading ? (
+                            <div className="space-y-3">
+                                {[1, 2, 3, 4, 5].map(i => <div key={i} className="h-16 bg-slate-50 animate-pulse rounded-2xl" />)}
+                            </div>
+                        ) : recentSales?.length > 0 ? (
+                            recentSales.map((sale) => (
+                                <div key={sale._id} className="flex items-center justify-between p-4 rounded-3xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100 group">
+                                    <div className="flex items-center gap-4">
+                                        <div className="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center group-hover:bg-white transition-colors">
+                                            <Users className="text-slate-400 w-6 h-6" />
+                                        </div>
+                                        <div className={isRtl ? 'text-right' : 'text-left'}>
+                                            <p className="font-black text-slate-800">{sale.customerName || 'Guest'} #{sale._id.slice(-4).toUpperCase()}</p>
+                                            <p className="text-xs text-slate-400 font-bold">{new Date(sale.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {sale.items?.length || 0} {t('item')}{sale.items?.length > 1 ? 's' : ''}</p>
+                                        </div>
+                                    </div>
+                                    <div className={isRtl ? 'text-left' : 'text-right'}>
+                                        <p className="font-black text-slate-900">PKR {sale.total?.toLocaleString() || 0}</p>
+                                        <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${sale.paymentStatus === 'Paid' ? 'bg-green-50 text-shifa-green' : 'bg-amber-50 text-amber-500'}`}>
+                                            {sale.paymentStatus === 'Paid' ? t('completed') : sale.paymentStatus}
+                                        </span>
+                                    </div>
+                                </div>
+                            ))
+                        ) : (
+                            <div className="text-center py-10">
+                                <ShoppingCart className="w-12 h-12 text-slate-200 mx-auto mb-3" />
+                                <p className="text-slate-400 font-bold">{t('noData')}</p>
+                            </div>
+                        )}
+                    </div>
+                </div>
+
+                {/* Expiry Alerts */}
+                <div className="bg-slate-900 rounded-[2.5rem] shadow-2xl shadow-slate-900/40 p-8 text-white relative overflow-hidden">
+                    <div className="absolute top-0 right-0 w-40 h-40 bg-shifa-green/10 rounded-full blur-[80px]" />
+
+                    <h3 className="text-2xl font-black tracking-tight mb-2">{t('expiryAlerts')}</h3>
+                    <p className="text-slate-400 text-sm font-bold mb-8">{t('criticalUpdates')}</p>
+
+                    <div className="space-y-4">
+                        {expiryLoading ? (
+                            <div className="space-y-3">
+                                {[1, 2, 3].map(i => <div key={i} className="h-20 bg-white/5 animate-pulse rounded-2xl" />)}
+                            </div>
+                        ) : expiringMedicines?.length > 0 ? (
+                            expiringMedicines.map((med) => (
+                                <div
+                                    key={med._id}
+                                    onClick={() => navigate(`/dashboard/medicines?highlight=${med._id}`)}
+                                    className="flex gap-4 p-5 bg-white/5 rounded-3xl border border-white/10 hover:bg-white/10 transition-all cursor-pointer group"
+                                >
+                                    <div className="w-12 h-12 bg-amber-500/20 rounded-2xl flex-shrink-0 flex items-center justify-center group-hover:bg-amber-500/30 transition-colors">
+                                        <AlertTriangle className="text-amber-500 w-6 h-6" />
+                                    </div>
+                                    <div className="flex-1">
+                                        <p className="font-black text-white group-hover:text-shifa-green transition-colors">{med.name} (Batch #{med.batchNumber})</p>
+                                        <p className="text-xs text-slate-400 font-bold mt-1">
+                                            {isRtl ? 'میعاد:' : 'Expires:'} {new Date(med.expiry).toLocaleDateString()}
+                                        </p>
+                                        <div className="flex items-center gap-4 mt-3">
+                                            <button
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    navigate(`/dashboard/medicines?highlight=${med._id}`);
+                                                }}
+                                                className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-amber-500 hover:text-amber-400 transition-colors"
+                                            >
+                                                <Package className="w-3.5 h-3.5" />
+                                                {isRtl ? 'اسٹاک دیکھیں' : 'View in Stock'}
+                                            </button>
+                                            <span className="text-[10px] text-slate-500">•</span>
+                                            <span className="text-[10px] text-slate-500 font-bold">
+                                                {isRtl ? 'اسٹاک:' : 'Stock:'} {med.stock || 0} {isRtl ? 'یونٹس' : 'units'}
+                                            </span>
+                                        </div>
+                                    </div>
+                                </div>
+                            ))
+                        ) : (
+                            <div className="text-center py-10">
+                                <Package className="w-12 h-12 text-slate-400/30 mx-auto mb-3" />
+                                <p className="text-slate-400/50 font-bold">{isRtl ? 'کوئی میعاد ختم ہونے والی دوائیں نہیں' : 'No expiring medicines'}</p>
+                            </div>
+                        )}
+                    </div>
+
+                    <button
+                        onClick={() => refetchExpiringMedicines()}
+                        disabled={expiryLoading}
+                        className="w-full mt-10 py-4 bg-white text-slate-900 rounded-2xl font-black uppercase tracking-widest text-sm hover:bg-slate-100 transition-colors disabled:opacity-50"
+                    >
+                        {expiryLoading ? t('checking') : t('runExpiryCheck')}
+                    </button>
+
+                </div>
+            </div>
+        </motion.div>
+    );
+};
+
+export default StoreDashboard;
