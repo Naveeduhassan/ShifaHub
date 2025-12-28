@@ -21,12 +21,20 @@ const NotificationSchema = new mongoose.Schema({
     enum: [
       'expiry',
       'low-stock',
+      'low_stock',
+      'out-of-stock',
+      'out_of_stock',
       'payment-received',
+      'payment_received',
       'info',
       'system',
       'subscription-expiring',
+      'subscription_expiring',
       'grace-period-started',
-      'subscription-blocked'
+      'grace_period_started',
+      'subscription-blocked',
+      'subscription',
+      'welcome'
     ],
     required: true
   },

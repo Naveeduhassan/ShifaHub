@@ -22,6 +22,7 @@ const AdminPayments = () => {
     const [filterStatus, setFilterStatus] = useState('all');
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedImage, setSelectedImage] = useState(null);
+    const [selectedIds, setSelectedIds] = useState([]);
 
     // Fetch payments
     const { data: paymentsData, isLoading } = useQuery({
@@ -41,6 +42,17 @@ const AdminPayments = () => {
         }
     });
 
+    // Delete payment mutation
+    const deleteMutation = useMutation({
+        mutationFn: (paymentId) => api.delete(`/subscription/payments/${paymentId}`),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
+        },
+        onError: (err) => {
+            alert(err.response?.data?.msg || 'Failed to delete payment');
+        }
+    });
+
     const filteredPayments = paymentsData?.payments?.filter(payment => {
         const matchesStatus = filterStatus === 'all' || payment.status === filterStatus;
         const matchesSearch =
@@ -49,6 +61,34 @@ const AdminPayments = () => {
             payment.planId?.name?.toLowerCase().includes(searchQuery.toLowerCase());
         return matchesStatus && matchesSearch;
     });
+
+    const toggleSelect = (id) => {
+        setSelectedIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]);
+    };
+
+    const bulkDelete = async () => {
+        if (!selectedIds.length) return;
+        if (!window.confirm(`Delete ${selectedIds.length} payments?`)) return;
+        try {
+            await api.post('/subscription/payments/bulk-delete', { ids: selectedIds });
+            setSelectedIds([]);
+            queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
+        } catch (err) {
+            alert(err.response?.data?.msg || 'Bulk delete failed');
+        }
+    };
+
+    const bulkVerify = async (status) => {
+        if (!selectedIds.length) return;
+        if (!window.confirm(`${status === 'completed' ? 'Approve' : 'Reject'} ${selectedIds.length} payments?`)) return;
+        try {
+            await Promise.all(selectedIds.map(id => api.patch(`/subscription/payments/${id}/verify`, { status })));
+            setSelectedIds([]);
+            queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
+        } catch (err) {
+            alert(err.response?.data?.msg || 'Bulk update failed');
+        }
+    };
 
     const getStatusColor = (status) => {
         switch (status) {
@@ -84,7 +124,7 @@ const AdminPayments = () => {
                         className="bg-transparent border-none outline-none text-sm font-bold text-slate-700 w-full placeholder:text-slate-400"
                     />
                 </div>
-                <div className="flex gap-2">
+                <div className="flex gap-2 items-center">
                     {['all', 'pending', 'completed', 'failed'].map((status) => (
                         <button
                             key={status}
@@ -97,6 +137,15 @@ const AdminPayments = () => {
                             {status}
                         </button>
                     ))}
+                </div>
+                <div className="flex items-center gap-2">
+                    {selectedIds.length > 0 && (
+                        <div className="flex items-center gap-2">
+                            <Button size="sm" className="bg-green-600 text-white" onClick={() => bulkVerify('completed')}>Approve ({selectedIds.length})</Button>
+                            <Button size="sm" variant="outline" className="text-red-600 border-red-200" onClick={() => bulkVerify('failed')}>Reject ({selectedIds.length})</Button>
+                            <Button size="sm" variant="ghost" className="text-red-600" onClick={bulkDelete}>Delete ({selectedIds.length})</Button>
+                        </div>
+                    )}
                 </div>
             </div>
 
@@ -142,6 +191,7 @@ const AdminPayments = () => {
                                 </div>
 
                                 <div className="flex items-center gap-3 self-end lg:self-center">
+                                    <input type="checkbox" className="h-4 w-4" checked={selectedIds.includes(payment._id)} onChange={() => toggleSelect(payment._id)} />
                                     {payment.receiptUrl && (
                                         <Button
                                             variant="outline"
@@ -186,6 +236,11 @@ const AdminPayments = () => {
                                         size="sm"
                                         variant="ghost"
                                         className="text-slate-400 hover:text-red-600 hover:bg-red-50"
+                                        onClick={() => {
+                                            if (window.confirm('Delete this payment request?')) {
+                                                deleteMutation.mutate(payment._id);
+                                            }
+                                        }}
                                     >
                                         <Trash2 className="w-4 h-4" />
                                     </Button>

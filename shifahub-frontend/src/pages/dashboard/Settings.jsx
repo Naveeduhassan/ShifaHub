@@ -133,7 +133,7 @@ const Settings = () => {
                             <Store className="w-5 h-5" />
                             {isRtl ? 'اسٹور پروفائل' : 'Store Profile'}
                         </button>
-                        <button
+                        {/* <button
                             onClick={() => setActiveTab('notifications')}
                             className={`w-full flex items-center gap-3 p-4 rounded-2xl font-bold transition-all ${activeTab === 'notifications'
                                 ? 'bg-shifa-blue text-white font-black'
@@ -142,7 +142,7 @@ const Settings = () => {
                         >
                             <Bell className="w-5 h-5" />
                             {isRtl ? 'اطلاعات کی ترتیبات' : 'Notifications'}
-                        </button>
+                        </button> */}
                         <button
                             onClick={() => setActiveTab('security')}
                             className={`w-full flex items-center gap-3 p-4 rounded-2xl font-bold transition-all ${activeTab === 'security'

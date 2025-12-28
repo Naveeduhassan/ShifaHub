@@ -113,6 +113,36 @@ const runSubscriptionCheck = async () => {
       });
     }
 
+    // 4. HANDLE TRIAL EXPIRY FOR STORES
+    const expiredTrials = await Store.find({
+      subscriptionStatus: 'trial',
+      subscriptionExpiryDate: { $lt: now }
+    });
+
+    for (const store of expiredTrials) {
+      // mark blocked
+      store.subscriptionStatus = 'blocked';
+      store.isBlocked = true;
+      await store.save();
+
+      // notify owner and send email
+      await Notification.create({
+        storeId: store._id,
+        recipientId: store.ownerId,
+        type: 'trial-ended',
+        title: 'Free Trial Ended',
+        message: 'Your 7-day free trial has ended. Please subscribe to continue using the services.',
+        actionUrl: '/subscription',
+        severity: 'critical'
+      });
+
+      const owner = await User.findById(store.ownerId);
+      if (owner && owner.email) {
+        const t = getTemplate('trial_ended', { storeName: store.name });
+        await sendEmail(owner.email, t.subject, 'Your free trial has ended', t.html);
+      }
+    }
+
     console.log('✅ Subscription check logic completed');
   } catch (error) {
     console.error('❌ Subscription check error:', error);

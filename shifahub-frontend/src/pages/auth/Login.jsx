@@ -53,7 +53,7 @@ const Login = () => {
                     <div className="flex flex-col items-center mb-10">
                         <motion.div
                             whileHover={{ scale: 1.05, rotate: 5 }}
-                            className="w-20 h-20 bg-gradient-to-br from-shifa-blue to-shifa-green rounded-3xl flex items-center justify-center mb-6 shadow-xl shadow-shifa-blue/20"
+                            className="w-20 h-20 bg-linear-to-br from-shifa-blue to-shifa-green rounded-3xl flex items-center justify-center mb-6 shadow-xl shadow-shifa-blue/20"
                         >
                             <img src="/src/assets/logo.jpeg" alt="Logo" className="w-14 h-14 rounded-2xl" />
                         </motion.div>
@@ -73,7 +73,7 @@ const Login = () => {
                                 exit={{ opacity: 0, height: 0, scale: 0.95 }}
                                 className="bg-red-50 border border-red-100 text-red-600 p-4 rounded-2xl mb-6 flex items-center gap-3 text-sm font-semibold"
                             >
-                                <AlertCircle className="w-5 h-5 flex-shrink-0" />
+                                <AlertCircle className="w-5 h-5 shrink-0" />
                                 {error}
                             </motion.div>
                         )}
@@ -117,7 +117,7 @@ const Login = () => {
                                 <input type="checkbox" className="w-4 h-4 rounded border-slate-300 text-shifa-blue focus:ring-shifa-blue/30" />
                                 {t('rememberMe')}
                             </label>
-                            <a href="#" className="text-shifa-blue font-bold hover:underline">{t('forgotPassword')}</a>
+                            <a href="/auth/forgot" className="text-shifa-blue font-bold hover:underline">{t('forgotPassword')}</a>
                         </div>
 
                         <motion.button
@@ -138,7 +138,13 @@ const Login = () => {
                         </motion.button>
                     </form>
 
-                    <div className="mt-8 text-center text-sm font-medium">
+                    <div className="mt-6 text-center text-sm font-medium">
+                        <p className="text-slate-500">
+                            {isRtl ? 'اکاؤنٹ نہیں ہے؟' : "Don't have an account?"} <a href="/auth/register" className="text-shifa-blue font-bold hover:underline">{isRtl ? 'رجسٹر کریں' : 'Register'}</a>
+                        </p>
+                    </div>
+
+                    <div className="mt-4 text-center text-sm font-medium">
                         <p className="text-slate-500">
                             {isRtl ? 'مدد کی ضرورت ہے؟' : 'Need help?'} <a href="#" className="text-shifa-blue font-bold hover:underline">{isRtl ? 'سپورٹ سے رابطہ کریں' : 'Contact Support'}</a>
                         </p>

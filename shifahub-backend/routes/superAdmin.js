@@ -4,7 +4,7 @@ const router = express.Router();
 import {
     createStore, getAllStores, getStoreById, updateStore, deleteStore,
     createUser, getAllUsers, getUserById, updateUser, deleteUser,
-    getSystemStats, getRecentActivity
+    getSystemStats, getRecentActivity, setStoreBlocked
 } from '../controllers/superController.js';
 import auth from '../middleware/auth.js';
 import roleCheck from '../middleware/roleCheck.js';
@@ -15,6 +15,7 @@ router.get('/stores', auth, roleCheck('superAdmin'), getAllStores);
 router.get('/stores/:id', auth, roleCheck('superAdmin'), getStoreById);
 router.put('/stores/:id', auth, roleCheck('superAdmin'), updateStore);
 router.delete('/stores/:id', auth, roleCheck('superAdmin'), deleteStore);
+router.patch('/stores/:id/block', auth, roleCheck('superAdmin'), setStoreBlocked);
 
 // User Routes
 router.post('/users', auth, roleCheck('superAdmin'), createUser);

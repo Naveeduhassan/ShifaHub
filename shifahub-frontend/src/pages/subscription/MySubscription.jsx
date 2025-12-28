@@ -240,6 +240,15 @@ const MySubscription = () => {
                     <p className="text-slate-500 mt-2">
                         {isRtl ? 'ذیل میں دستیاب پلانز سے اپنا پلان منتخب کریں' : 'Select a plan from available options below'}
                     </p>
+                    <div className="mt-6 flex flex-col sm:flex-row items-center justify-center gap-3">
+                        <button
+                            onClick={() => window.location.assign('/dashboard/subscription/start')}
+                            className="bg-shifa-green text-white px-6 py-3 rounded-2xl font-bold hover:brightness-95"
+                        >
+                            {isRtl ? '7 دن کا مفت ٹرائل شروع کریں' : 'Start 7-day Free Trial'}
+                        </button>
+                        <p className="text-sm text-slate-500">{isRtl ? 'یا نیچے سے پلین منتخب کریں' : 'or select a plan below'}</p>
+                    </div>
                 </div>
             )}
 

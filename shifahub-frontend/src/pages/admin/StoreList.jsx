@@ -45,6 +45,25 @@ const StoreList = () => {
         }
     };
 
+    const hardDelete = async (id) => {
+        if (!window.confirm('Permanently delete this store and all related data? This cannot be undone.')) return;
+        try {
+            await api.delete(`/super-admin/stores/${id}?hard=true`);
+            queryClient.invalidateQueries({ queryKey: ['stores'] });
+        } catch (err) {
+            alert(err.response?.data?.msg || 'Hard delete failed');
+        }
+    };
+
+    const toggleBlock = async (id, block) => {
+        try {
+            await api.patch(`/super-admin/stores/${id}/block`, { isBlocked: block });
+            queryClient.invalidateQueries({ queryKey: ['stores'] });
+        } catch (err) {
+            alert(err.response?.data?.msg || 'Failed to update block state');
+        }
+    };
+
     const filteredStores = stores.filter(store => {
         const matchesSearch = store.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
             store.ownerId?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -202,12 +221,39 @@ const StoreList = () => {
                                             >
                                                 <Edit className="w-5 h-5" />
                                             </button>
+
+                                            {store.isBlocked ? (
+                                                <button
+                                                    onClick={() => toggleBlock(store._id, false)}
+                                                    className="p-3 bg-white shadow-lg shadow-slate-200/50 text-rose-600 hover:text-rose-700 hover:scale-110 rounded-2xl transition-all border border-slate-100"
+                                                    title="Unblock Store"
+                                                >
+                                                    <Shield className="w-5 h-5" />
+                                                </button>
+                                            ) : (
+                                                <button
+                                                    onClick={() => toggleBlock(store._id, true)}
+                                                    className="p-3 bg-white shadow-lg shadow-slate-200/50 text-slate-400 hover:text-rose-600 hover:scale-110 rounded-2xl transition-all border border-slate-100"
+                                                    title="Block Store"
+                                                >
+                                                    <Shield className="w-5 h-5" />
+                                                </button>
+                                            )}
+
                                             <button
                                                 onClick={() => handleDelete(store._id)}
                                                 className="p-3 bg-white shadow-lg shadow-slate-200/50 text-slate-400 hover:text-rose-600 hover:scale-110 rounded-2xl transition-all border border-slate-100"
                                                 title="Deactivate Store"
                                             >
                                                 <Trash2 className="w-5 h-5" />
+                                            </button>
+
+                                            <button
+                                                onClick={() => hardDelete(store._id)}
+                                                className="p-3 bg-white shadow-lg shadow-slate-200/50 text-rose-600 hover:text-rose-800 hover:scale-110 rounded-2xl transition-all border border-slate-100"
+                                                title="Hard Delete Store"
+                                            >
+                                                <Building2 className="w-5 h-5" />
                                             </button>
                                         </div>
                                     </td>

@@ -49,6 +49,36 @@ const UserSchema = new mongoose.Schema({
     type: Boolean,
     default: true
   },
+  // Email verification + OTP
+  emailVerified: {
+    type: Boolean,
+    default: false
+  },
+  otpCode: {
+    type: String,
+    default: null
+  },
+  otpExpiry: {
+    type: Date,
+    default: null
+  },
+  // Trial period for self-registered owners
+  trialStart: {
+    type: Date,
+    default: null
+  },
+  trialEnd: {
+    type: Date,
+    default: null
+  },
+  passwordResetToken: {
+    type: String,
+    default: null
+  },
+  passwordResetExpires: {
+    type: Date,
+    default: null
+  },
   createdAt: {
     type: Date,
     default: Date.now,

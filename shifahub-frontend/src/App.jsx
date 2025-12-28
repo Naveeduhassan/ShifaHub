@@ -9,6 +9,9 @@ import LandingLayout from './layouts/LandingLayout';
 
 // Pages
 import Login from './pages/auth/Login';
+import Register from './pages/auth/Register';
+import ForgotPassword from './pages/auth/ForgotPassword';
+import ResetPassword from './pages/auth/ResetPassword';
 import Home from './pages/Home';
 import About from './pages/About';
 import Contact from './pages/Contact';
@@ -28,6 +31,7 @@ import Notifications from './pages/dashboard/Notifications';
 import StaffManagement from './pages/staff/StaffManagement';
 import Reports from './pages/reports/Reports';
 import MySubscription from './pages/subscription/MySubscription';
+import StartTrial from './pages/subscription/StartTrial';
 import AdminSubscriptions from './pages/admin/AdminSubscriptions';
 import AdminPayments from './pages/admin/AdminPayments';
 import AdminProfile from './pages/admin/AdminProfile';
@@ -53,6 +57,9 @@ function App() {
         </Route>
 
         <Route path="/auth/login" element={<Login />} />
+        <Route path="/auth/register" element={<Register />} />
+  <Route path="/auth/forgot" element={<ForgotPassword />} />
+  <Route path="/auth/reset-password" element={<ResetPassword />} />
 
         {/* Admin Routes */}
         <Route
@@ -92,6 +99,7 @@ function App() {
           <Route path="reports" element={<Reports />} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="subscription" element={<MySubscription />} />
+          <Route path="subscription/start" element={<StartTrial />} />
           <Route path="settings" element={<Settings />} />
         </Route>
 

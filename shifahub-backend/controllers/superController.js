@@ -64,10 +64,43 @@ export const getStoreById = async (req, res) => {
   try {
     const store = await Store.findById(req.params.id).populate('ownerId', 'name email');
     if (!store) return res.status(404).json({ msg: 'Store not found' });
-    res.json(store);
+
+    // include sales summary for store (read-only)
+    const salesAgg = await Sale.aggregate([
+      { $match: { storeId: store._id } },
+      { $group: { _id: null, totalRevenue: { $sum: '$netAmount' }, totalSales: { $sum: 1 } } }
+    ]);
+
+    const salesSummary = salesAgg.length > 0 ? { totalRevenue: salesAgg[0].totalRevenue, totalSales: salesAgg[0].totalSales } : { totalRevenue: 0, totalSales: 0 };
+
+    res.json({ store, salesSummary });
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');
+  }
+};
+
+// Block or unblock store
+export const setStoreBlocked = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { isBlocked } = req.body;
+    const store = await Store.findById(id);
+    if (!store) return res.status(404).json({ msg: 'Store not found' });
+
+    store.isBlocked = !!isBlocked;
+    if (isBlocked) {
+      store.subscriptionStatus = 'blocked';
+    } else {
+      // if unblocking, set to active or trial depending on existing subscriptionId
+      store.subscriptionStatus = store.subscriptionId ? 'active' : store.subscriptionStatus || 'active';
+    }
+    await store.save();
+
+    res.json({ msg: isBlocked ? 'Store blocked' : 'Store unblocked', store });
+  } catch (err) {
+    console.error('Set store blocked error:', err.message);
+    res.status(500).json({ msg: 'Server error' });
   }
 };
 
@@ -101,11 +134,29 @@ export const deleteStore = async (req, res) => {
     const store = await Store.findById(req.params.id);
     if (!store) return res.status(404).json({ msg: 'Store not found' });
 
+    // Support hard delete when ?hard=true
+    const hard = req.query.hard === 'true';
+    if (hard) {
+      // remove related users, sales, subscriptions, payments optionally
+      await User.deleteMany({ storeId: store._id });
+      await Sale.deleteMany({ storeId: store._id });
+      // Subscriptions and Payments
+      const Subscription = (await import('../models/Subscription.js')).default;
+      const Payment = (await import('../models/Payment.js')).default;
+      const subs = await Subscription.find({ storeId: store._id });
+      for (const s of subs) {
+        await Payment.deleteMany({ subscriptionId: s._id });
+      }
+      await Subscription.deleteMany({ storeId: store._id });
+      await Store.findByIdAndDelete(store._id);
+      return res.json({ msg: 'Store permanently deleted' });
+    }
+
     // Soft delete: mark as inactive
     store.isActive = false;
     await store.save();
 
-    res.json({ msg: 'Store deactivated successfully' });
+    res.json({ msg: 'Store deactivated successfully', store });
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');

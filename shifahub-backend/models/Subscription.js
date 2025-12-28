@@ -10,7 +10,7 @@ const SubscriptionSchema = new mongoose.Schema({
     planId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'SubscriptionPlan',
-        required: true
+        required: false // allow null for trial subscriptions created during onboarding
     },
     startDate: {
         type: Date,
@@ -23,7 +23,7 @@ const SubscriptionSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ['active', 'expired', 'grace_period', 'blocked'],
+        enum: ['pending', 'active', 'expired', 'grace_period', 'blocked'],
         default: 'active'
     },
     autoRenew: {
@@ -33,6 +33,10 @@ const SubscriptionSchema = new mongoose.Schema({
     gracePeriodDays: {
         type: Number,
         default: 7
+    },
+    gracePeriodEndDate: {
+        type: Date,
+        default: null
     },
     lastPaymentDate: {
         type: Date

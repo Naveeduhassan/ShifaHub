@@ -37,6 +37,7 @@ const Sales = () => {
     const [customerName, setCustomerName] = useState('');
     const [customerId, setCustomerId] = useState(null);
     const [customerSearch, setCustomerSearch] = useState('');
+    const [debouncedCustomerSearch, setDebouncedCustomerSearch] = useState('');
     const [discount, setDiscount] = useState(0);
     const [isOnline, setIsOnline] = useState(navigator.onLine);
     const [showReceipt, setShowReceipt] = useState(false);
@@ -56,15 +57,22 @@ const Sales = () => {
         enabled: searchTerm.length > 1
     });
 
-    // Fetch Customers for Search
+    // Debounce customer search to reduce requests
+    React.useEffect(() => {
+        const id = setTimeout(() => setDebouncedCustomerSearch(customerSearch.trim()), 350);
+        return () => clearTimeout(id);
+    }, [customerSearch]);
+
+    // Fetch Customers for Search (debounced)
     const { data: customerResults } = useQuery({
-        queryKey: ['customers-search', customerSearch],
+        queryKey: ['customers-search', debouncedCustomerSearch],
         queryFn: async () => {
-            if (!customerSearch) return [];
-            const res = await api.get('/customer', { params: { q: customerSearch } });
+            if (!debouncedCustomerSearch) return [];
+            const res = await api.get('/customer', { params: { q: debouncedCustomerSearch } });
             return res.data.customers;
         },
-        enabled: customerSearch.length > 1
+        enabled: debouncedCustomerSearch.length > 0,
+        retry: 1
     });
 
     const selectCustomer = (customer) => {
@@ -203,12 +211,12 @@ const Sales = () => {
     };
 
     return (
-        <div className={`flex flex-col lg:flex-row h-[calc(100vh-140px)] gap-8 m-2.5 overflow-hidden ${isRtl ? 'font-urdu' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
+        <div className={`flex flex-col lg:flex-row min-h-[calc(100vh-140px)] gap-8 m-2.5 ${isRtl ? 'font-urdu' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
             {/* Left: POS Interface */}
             <motion.div
                 initial={{ opacity: 0, x: isRtl ? 20 : -20 }}
                 animate={{ opacity: 1, x: 0 }}
-                className="flex-1 flex flex-col min-w-0"
+                className="flex-1 flex flex-col min-w-0 overflow-auto"
             >
                 <div className="mb-8">
                     <h1 className="text-4xl font-black text-slate-900 tracking-tight flex items-center gap-3">
@@ -333,7 +341,7 @@ const Sales = () => {
             <motion.div
                 initial={{ opacity: 0, x: isRtl ? -20 : 20 }}
                 animate={{ opacity: 1, x: 0 }}
-                className="w-full lg:w-96 flex flex-col gap-6"
+                className="w-full lg:w-96 flex flex-col gap-6 overflow-auto"
             >
                 {/* Customer Details */}
                 <div className="bg-slate-900 rounded-[2.5rem] shadow-2xl p-8 text-white relative overflow-hidden">
@@ -355,7 +363,7 @@ const Sales = () => {
                                         initial={{ opacity: 0, y: 10 }}
                                         animate={{ opacity: 1, y: 0 }}
                                         exit={{ opacity: 0, y: 10 }}
-                                        className="absolute top-full left-0 right-0 mt-2 bg-white rounded-2xl border border-slate-100 shadow-2xl z-[60] overflow-hidden"
+                                        className="absolute top-full left-0 right-0 mt-2 bg-white rounded-2xl border border-slate-100 shadow-2xl z-60 overflow-hidden"
                                     >
                                         {customerResults.map(c => (
                                             <button

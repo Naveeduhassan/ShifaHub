@@ -4,7 +4,10 @@ import Subscription from '../models/Subscription.js';
 import Payment from '../models/Payment.js';
 import Store from '../models/Store.js';
 import Notification from '../models/Notification.js';
+import User from '../models/User.js';
 import { createNotification } from '../services/notificationService.js';
+import { sendEmail, getTemplate } from '../services/emailService.js';
+import jwt from 'jsonwebtoken';
 import { body, validationResult } from 'express-validator';
 
 // ============ SUPER ADMIN FUNCTIONS ============
@@ -123,6 +126,16 @@ export const updateSubscription = async (req, res) => {
                     message: `Your subscription status is now ${subscription.status}`,
                     actionUrl: '/subscription'
                 });
+                // Send email to store owner if available
+                try {
+                    const owner = await User.findById(store.ownerId);
+                    if (owner?.email) {
+                        const tpl = getTemplate('info', { title: 'Subscription Updated', message: `Your subscription status is now ${subscription.status}` });
+                        await sendEmail(owner.email, tpl.subject, `Your subscription status changed to ${subscription.status}`, tpl.html);
+                    }
+                } catch (emailErr) {
+                    console.error('Failed to send subscription update email to owner:', emailErr.message);
+                }
             } catch (notifErr) {
                 console.error('Notification Save Error:', notifErr.message);
             }
@@ -214,37 +227,124 @@ export const getAllPayments = async (req, res) => {
 // ============ STORE OWNER FUNCTIONS ============
 
 export const getMySubscription = async (req, res) => {
+    // Support both store-based subscriptions and self-registered user trials
     const storeId = req.storeId;
 
     try {
-        // ✅ Include grace_period in active subscriptions
-        const subscription = await Subscription.findOne({
-            storeId,
-            status: { $in: ['active', 'grace_period'] }
-        })
-            .populate('planId', 'name price durationType features maxStaff')
-            .sort({ createdAt: -1 });
+        if (storeId) {
+            const subscription = await Subscription.findOne({
+                storeId,
+                status: { $in: ['active', 'grace_period'] }
+            })
+                .populate('planId', 'name price durationType features maxStaff')
+                .sort({ createdAt: -1 });
 
-        if (!subscription) {
-            return res.json({
-                subscription: null,
-                status: 'trial',
-                msg: 'No active subscription'
-            });
+            if (!subscription) {
+                return res.json({ subscription: null, status: 'trial', msg: 'No active subscription' });
+            }
+
+            const daysRemaining = Math.ceil((subscription.endDate - new Date()) / (1000 * 60 * 60 * 24));
+            const isExpiringSoon = daysRemaining <= 7;
+
+            return res.json({ subscription, status: subscription.status, daysRemaining, isExpiringSoon, isTrial: false });
         }
 
-        const daysRemaining = Math.ceil((subscription.endDate - new Date()) / (1000 * 60 * 60 * 24));
-        const isExpiringSoon = daysRemaining <= 7;
+        // No store attached -> user-level trial
+        const user = await User.findById(req.user.id);
+        if (!user) return res.status(404).json({ msg: 'User not found' });
+
+        if (!user.trialStart || !user.trialEnd) {
+            return res.json({ subscription: null, status: 'none', msg: 'No trial or subscription found' });
+        }
+
+        const now = new Date();
+        const daysRemaining = Math.ceil((user.trialEnd - now) / (1000 * 60 * 60 * 24));
+        const isExpired = now > user.trialEnd;
 
         res.json({
-            subscription,
-            status: subscription.status,
-            daysRemaining,
-            isExpiringSoon,
-            isTrial: false
+            subscription: null,
+            status: isExpired ? 'expired' : 'trial',
+            daysRemaining: isExpired ? 0 : daysRemaining,
+            isTrial: true,
+            trialStart: user.trialStart,
+            trialEnd: user.trialEnd
         });
     } catch (err) {
         console.error('Get My Subscription Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// Start free trial and create a store for the owner (onboarding)
+export const startTrial = async (req, res) => {
+    const { name, address, phone } = req.body;
+
+    if (!name || !address || !phone) return res.status(400).json({ msg: 'Store name, address and phone are required' });
+
+    try {
+        const user = await User.findById(req.user.id);
+        if (!user) return res.status(404).json({ msg: 'User not found' });
+
+        // Prevent starting trial if user already has a store
+        if (user.storeId) return res.status(400).json({ msg: 'Store already exists for this user' });
+
+        // Create store
+        const store = new Store({
+            name,
+            address,
+            phone,
+            ownerId: user._id,
+            subscriptionStatus: 'trial',
+            isBlocked: false
+        });
+
+        // Set trial dates on both user and store
+        const startDate = new Date();
+        const endDate = new Date(startDate.getTime() + 7 * 24 * 60 * 60 * 1000);
+
+        store.subscriptionExpiryDate = endDate;
+        await store.save();
+
+        // Create a lightweight subscription record for tracking the trial
+        const subscription = new Subscription({
+            storeId: store._id,
+            planId: null,
+            startDate,
+            endDate,
+            status: 'active',
+            autoRenew: false
+        });
+        await subscription.save();
+
+        // Link store to user
+        user.storeId = store._id;
+        user.trialStart = startDate;
+        user.trialEnd = endDate;
+        await user.save();
+
+        // Link subscription to store
+        store.subscriptionId = subscription._id;
+        await store.save();
+
+        // Send welcome/trial started email
+        try {
+            const template = getTemplate('trial_started', { name: store.name, endDate: endDate.toISOString() });
+            if (user.email) await sendEmail(user.email, template.subject, `Your free trial ends ${endDate.toDateString()}`, template.html);
+        } catch (emailErr) {
+            console.error('Failed to send trial start email:', emailErr.message);
+        }
+
+        // Return updated token including storeId so frontend can use tenant routes
+        const payload = { id: user._id, role: user.role, storeId: user.storeId };
+        jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: process.env.JWT_EXPIRE }, (err, token) => {
+            if (err) {
+                console.error('JWT sign error after startTrial:', err.message);
+                return res.status(201).json({ msg: 'Trial started', store, subscription });
+            }
+            res.status(201).json({ msg: 'Trial started', store, subscription, token });
+        });
+    } catch (err) {
+        console.error('Start Trial Error:', err.message);
         res.status(500).json({ msg: 'Server error' });
     }
 };
@@ -288,13 +388,13 @@ export const requestManualPayment = async (req, res) => {
         const endDate = new Date(startDate);
         endDate.setDate(endDate.getDate() + plan.duration);
 
-        // Create subscription (pending activation)
+        // Create subscription (pending admin verification)
         const subscription = new Subscription({
             storeId,
             planId,
             startDate,
             endDate,
-            status: 'active', // Will be verified by admin
+            status: 'pending', // Will be activated by admin upon verification
             nextPaymentDate: endDate
         });
 
@@ -319,15 +419,23 @@ export const requestManualPayment = async (req, res) => {
 
         await payment.save();
 
-        // ✅ Notify Super Admins
+        // ✅ Notify Super Admins (notification + email)
         const store = await Store.findById(storeId);
-        const notification = new Notification({
-            role: 'superAdmin', // Target all admins
-            type: 'payment_received',
-            message: `New payment request from ${store?.name || 'Store'} for ${plan.name} plan`,
-            link: '/admin/payments'
-        });
-        await notification.save();
+        try {
+            const superAdmins = await User.find({ role: 'superAdmin' });
+            const noteMsg = `New payment request from ${store?.name || 'Store'} for ${plan.name} plan`;
+            for (const sa of superAdmins) {
+                // Notification
+                await Notification.create({ role: 'superAdmin', recipientId: sa._id, type: 'payment_received', title: 'Payment Request', message: noteMsg, actionUrl: '/admin/payments' });
+                // Email
+                if (sa.email) {
+                    const t = getTemplate('info', { message: noteMsg });
+                    await sendEmail(sa.email, `Payment Request: ${store?.name || ''}`, noteMsg, t.html);
+                }
+            }
+        } catch (notifyErr) {
+            console.error('Failed to notify super admins about payment request:', notifyErr.message);
+        }
 
         res.status(201).json({
             msg: 'Payment request submitted. Awaiting admin verification.',
@@ -397,6 +505,54 @@ export const verifyManualPayment = async (req, res) => {
                 store.subscriptionExpiryDate = subscription.endDate;
                 store.isBlocked = false;
                 await store.save();
+                // Notify and email store owner about successful payment and activation
+                try {
+                    await createNotification({
+                        storeId: store._id,
+                        recipientId: store.ownerId,
+                        role: 'owner',
+                        type: 'subscription',
+                        title: 'Subscription Activated',
+                        message: `Your payment has been verified and subscription is now active until ${subscription.endDate.toDateString()}`,
+                        actionUrl: '/subscription'
+                    });
+                } catch (notifErr) {
+                    console.error('Failed to create notification for owner after payment verification:', notifErr.message);
+                }
+                try {
+                    const owner = await User.findById(store.ownerId);
+                    if (owner?.email) {
+                        const tpl = getTemplate('info', { title: 'Subscription Activated', message: `Your payment has been verified and subscription is active until ${subscription.endDate.toDateString()}` });
+                        await sendEmail(owner.email, tpl.subject, `Subscription active until ${subscription.endDate.toDateString()}`, tpl.html);
+                    }
+                } catch (emailErr) {
+                    console.error('Failed to send activation email to owner:', emailErr.message);
+                }
+            }
+        }
+
+        if (status === 'failed') {
+            // Notify and email owner about failed payment
+            try {
+                const store = await Store.findById(payment.storeId);
+                if (store) {
+                    await createNotification({
+                        storeId: store._id,
+                        recipientId: store.ownerId,
+                        role: 'owner',
+                        type: 'subscription',
+                        title: 'Payment Failed',
+                        message: `Your payment verification failed. Please retry or contact support.`,
+                        actionUrl: '/subscription'
+                    });
+                    const owner = await User.findById(store.ownerId);
+                    if (owner?.email) {
+                        const tpl = getTemplate('info', { title: 'Payment Failed', message: 'Your payment verification failed. Please retry or contact support.' });
+                        await sendEmail(owner.email, tpl.subject, 'Payment verification failed', tpl.html);
+                    }
+                }
+            } catch (emailErr) {
+                console.error('Failed to notify/email owner about failed payment:', emailErr.message);
             }
         }
 

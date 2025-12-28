@@ -1,6 +1,7 @@
 // middleware/auth.js (UPDATED)
 import jwt from 'jsonwebtoken';
 import Store from '../models/Store.js';
+import User from '../models/User.js';
 
 const auth = async (req, res, next) => {
   const token = req.header('Authorization')?.replace('Bearer ', '') 
@@ -18,9 +19,8 @@ const auth = async (req, res, next) => {
     // Store users: check subscription status
     if (decoded.storeId) {
       const store = await Store.findById(decoded.storeId);
-      
       if (!store) return res.status(403).json({ msg: 'Store not found' });
-      
+
       // ONLY block if status is 'blocked'
       if (store.subscriptionStatus === 'blocked') {
         return res.status(403).json({
@@ -29,8 +29,14 @@ const auth = async (req, res, next) => {
           subscriptionStatus: store.subscriptionStatus
         });
       }
-      
       // Allow access for 'active', 'grace_period', 'trial'
+    } else {
+      // Users without a store have a 7-day trial assigned at registration
+      const user = await User.findById(decoded.id);
+      if (!user) return res.status(403).json({ msg: 'User not found' });
+      if (user.trialEnd && new Date() > user.trialEnd) {
+        return res.status(403).json({ msg: 'Your free trial has ended. Please subscribe to continue.' });
+      }
     }
 
     next();

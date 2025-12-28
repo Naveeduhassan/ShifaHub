@@ -5,6 +5,8 @@ import Store from '../models/Store.js';
 import SubscriptionPlan from '../models/SubscriptionPlan.js';
 import { initiateJazzCashPayment, verifyJazzCashPayment } from '../services/jazzcashService.js';
 import { initiateEasyPaisaPayment, verifyEasyPaisaPayment } from '../services/easypaisaService.js';
+import User from '../models/User.js';
+import { sendEmail, getTemplate } from '../services/emailService.js';
 
 // ✅ CRITICAL FIX: Add IP validation for webhooks
 const JAZZCASH_IPS = [
@@ -37,7 +39,7 @@ export const initiatePayment = async (req, res) => {
             planId,
             startDate,
             endDate,
-            status: 'active',
+            status: 'pending',
             nextPaymentDate: endDate
         });
 
@@ -53,6 +55,21 @@ export const initiatePayment = async (req, res) => {
         });
 
         await payment.save();
+
+        // Notify super admins about new subscription request
+        try {
+            const superAdmins = await User.find({ role: 'superAdmin' });
+            const store = await Store.findById(storeId);
+            const msg = `New subscription request from ${store?.name || ''} for ${plan.name}`;
+            for (const sa of superAdmins) {
+                if (sa.email) {
+                    const t = getTemplate('info', { message: msg });
+                    await sendEmail(sa.email, `Subscription Request: ${store?.name || ''}`, msg, t.html);
+                }
+            }
+        } catch (notifyErr) {
+            console.error('Failed to notify super admins about subscription request:', notifyErr.message);
+        }
 
         const paymentData = {
             amount: plan.price,
