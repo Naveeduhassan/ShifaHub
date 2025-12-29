@@ -128,8 +128,8 @@ export const createSale = async (req, res) => {
       paidAmount,
       changeDue,
       paymentMethod,
-      discount, // Added discount
-      paymentStatus, // Added paymentStatus
+      discount, 
+      paymentStatus, 
       isSynced: true,
       customerId: customerId || null,
       createdBy: userId
