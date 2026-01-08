@@ -1,5 +1,6 @@
 // src/pages/customers/Customers.jsx
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -19,8 +20,10 @@ import {
     MapPin,
     AlertCircle,
     TrendingUp,
-    ExternalLink
+    ExternalLink,
+    FileBarChart
 } from 'lucide-react';
+import { format } from 'date-fns';
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
 import Button from '../../components/ui/Button';
@@ -94,7 +97,7 @@ const Customers = () => {
     });
 
     const addMutation = useMutation({
-        mutationFn: (newCustomer) => api.post('/customer', newCustomer),
+        mutationFn: (newCustomer) => api.post('/customer/create', newCustomer),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['customers'] });
             setIsModalOpen(false);
@@ -348,82 +351,144 @@ const Customers = () => {
                 </div>
             </div>
 
-            {/* Customer List */}
-            <div className="bg-white rounded-[2.5rem] border border-slate-100 shadow-xl shadow-slate-200/40 overflow-hidden">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                        <thead>
-                            <tr className="bg-slate-50/50 border-b border-slate-100">
-                                <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">{isRtl ? 'مریض کی تفصیل' : 'Patient Information'}</th>
-                                <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">{isRtl ? 'رابطہ' : 'Contact Detail'}</th>
-                                <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">{isRtl ? 'کل خریداری' : 'Total Revenue'}</th>
-                                <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">{isRtl ? 'باقی اداگی' : 'Statement'}</th>
-                                <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] text-right">{isRtl ? 'ایکشن' : 'Actions'}</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-50">
-                            {isLoading ? (
-                                Array.from({ length: 5 }).map((_, i) => (
-                                    <tr key={i} className="animate-pulse h-20 bg-white" />
-                                ))
-                            ) : (
-                                customers.map((customer) => (
-                                    <tr
-                                        key={customer._id}
-                                        onClick={() => openDetailModal(customer)}
-                                        className="hover:bg-slate-50/50 transition-colors group cursor-pointer"
-                                    >
-                                        <td className="px-8 py-6">
-                                            <div className="flex items-center gap-4">
-                                                <div className="w-12 h-12 bg-white rounded-2xl flex items-center justify-center border border-slate-100 text-slate-400 group-hover:bg-shifa-blue group-hover:text-white transition-all shadow-sm">
-                                                    <User className="w-6 h-6" />
-                                                </div>
-                                                <div>
-                                                    <p className="font-black text-slate-900 group-hover:text-shifa-blue transition-colors leading-tight">{customer.name}</p>
-                                                    <p className="text-[10px] text-emerald-600 font-black mt-1 uppercase tracking-widest">{isRtl ? 'رجسٹرڈ مریض' : 'Registered Patient'}</p>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-8 py-6">
-                                            <p className="text-sm font-black text-slate-700 flex items-center gap-1.5">
-                                                <Phone className="w-3.5 h-3.5 text-slate-300" />
+            {/* Dashboard Stats */}
+            {!isLoading && (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
+                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm shadow-slate-200/50">
+                        <div className="flex items-center gap-4 mb-4">
+                            <div className="w-12 h-12 bg-shifa-blue/10 rounded-2xl flex items-center justify-center text-shifa-blue">
+                                <Users className="w-6 h-6" />
+                            </div>
+                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{t('activeCustomers')}</span>
+                        </div>
+                        <p className="text-4xl font-black text-slate-900 tracking-tight">{customers.length}</p>
+                    </div>
+
+                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm shadow-slate-200/50">
+                        <div className="flex items-center gap-4 mb-4">
+                            <div className="w-12 h-12 bg-rose-50 rounded-2xl flex items-center justify-center text-rose-500">
+                                <TrendingUp className="w-6 h-6" />
+                            </div>
+                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{t('totalDebt')}</span>
+                        </div>
+                        <p className="text-4xl font-black text-rose-600 tracking-tight">
+                            PKR {customers.reduce((acc, c) => acc + (c.outstandingBalance || 0), 0).toLocaleString()}
+                        </p>
+                    </div>
+
+                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm shadow-slate-200/50">
+                        <div className="flex items-center gap-4 mb-4">
+                            <div className="w-12 h-12 bg-emerald-50 rounded-2xl flex items-center justify-center text-emerald-500">
+                                <CheckCircle2 className="w-6 h-6" />
+                            </div>
+                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Growth</span>
+                        </div>
+                        <p className="text-4xl font-black text-slate-900 tracking-tight">
+                            +{customers.filter(c => new Date(c.createdAt) > new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)).length}
+                        </p>
+                    </div>
+
+                    <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm shadow-slate-200/50 group hover:border-shifa-blue transition-all cursor-pointer" onClick={() => setIsModalOpen(true)}>
+                        <div className="flex items-center gap-4 mb-4">
+                            <div className="w-12 h-12 bg-slate-900 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-slate-900/20 group-hover:scale-110 transition-transform">
+                                <Plus className="w-6 h-6" />
+                            </div>
+                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Actions</span>
+                        </div>
+                        <p className="text-xl font-black text-slate-900 tracking-tight">Register New Profile</p>
+                    </div>
+                </div>
+            )}
+
+            {/* Customer Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+                <AnimatePresence mode='popLayout'>
+                    {isLoading ? (
+                        Array.from({ length: 6 }).map((_, i) => (
+                            <div key={i} className="h-64 bg-white rounded-[2.5rem] border border-slate-50 animate-pulse shadow-sm" />
+                        ))
+                    ) : customers.length === 0 ? (
+                        <div className="col-span-full py-20 bg-white rounded-[3rem] border border-dashed border-slate-200 flex flex-col items-center justify-center text-center">
+                            <div className="w-20 h-20 bg-slate-50 rounded-[2rem] flex items-center justify-center text-slate-300 mb-6">
+                                <Users className="w-10 h-10" />
+                            </div>
+                            <h3 className="text-2xl font-black text-slate-900 tracking-tight">No Customers Found</h3>
+                            <p className="text-slate-400 font-bold max-w-sm mt-2">Try searching by a different name or phone number, or register a new patient profile.</p>
+                        </div>
+                    ) : (
+                        customers.map((customer) => (
+                            <motion.div
+                                layout
+                                key={customer._id}
+                                initial={{ opacity: 0, y: 20 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.95 }}
+                                className="bg-white rounded-[2.5rem] p-8 border border-slate-100 shadow-sm hover:shadow-xl hover:shadow-slate-200/50 transition-all group relative overflow-hidden"
+                            >
+                                <div className="absolute top-0 right-0 w-32 h-32 bg-slate-50 rounded-full -mr-16 -mt-16 group-hover:bg-shifa-blue/5 transition-colors" />
+
+                                <div className="flex items-start justify-between mb-8">
+                                    <div className="flex gap-4">
+                                        <div className="w-16 h-16 bg-white rounded-3xl border border-slate-100 flex items-center justify-center shadow-sm group-hover:bg-shifa-blue group-hover:text-white transition-all text-slate-400 overflow-hidden relative">
+                                            <User className="w-8 h-8" />
+                                        </div>
+                                        <div>
+                                            <h3 className="text-xl font-black text-slate-900 tracking-tight leading-tight mb-1 group-hover:text-shifa-blue transition-colors">{customer.name}</h3>
+                                            <p className="text-sm font-bold text-slate-400 flex items-center gap-1.5">
+                                                <Phone className="w-3.5 h-3.5" />
                                                 {customer.phone}
                                             </p>
-                                        </td>
-                                        <td className="px-8 py-6">
-                                            <p className="text-sm font-black text-slate-900">PKR {customer.totalPurchases?.toLocaleString() || 0}</p>
-                                        </td>
-                                        <td className="px-8 py-6">
-                                            <span className={`px-4 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest ${customer.outstandingBalance > 0 ? 'bg-amber-50 text-amber-600 border border-amber-100' : 'bg-slate-50 text-slate-400 border border-slate-100'}`}>
-                                                {customer.outstandingBalance > 0 ? `PKR ${customer.outstandingBalance.toLocaleString()}` : 'Cleared'}
-                                            </span>
-                                        </td>
-                                        <td className="px-8 py-6 text-right">
-                                            <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-all translate-x-2 group-hover:translate-x-0">
-                                                <button
-                                                    onClick={(e) => openEditModal(e, customer)}
-                                                    className="p-3 bg-white shadow-lg shadow-slate-200/50 text-slate-400 hover:text-shifa-blue rounded-2xl transition-all border border-slate-100"
-                                                >
-                                                    <Edit2 className="w-5 h-5" />
-                                                </button>
-                                                <button
-                                                    onClick={(e) => {
-                                                        e.stopPropagation();
-                                                        setSelectedCustomer(customer);
-                                                        setIsDeleteModalOpen(true);
-                                                    }}
-                                                    className="p-3 bg-white shadow-lg shadow-slate-200/50 text-slate-400 hover:text-rose-600 rounded-2xl transition-all border border-slate-100"
-                                                >
-                                                    <Trash2 className="w-5 h-5" />
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))
-                            )}
-                        </tbody>
-                    </table>
-                </div>
+                                        </div>
+                                    </div>
+                                    <div className="bg-emerald-50 text-emerald-600 px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border border-emerald-100">
+                                        {customer.customerType}
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-4 mb-8">
+                                    <div className="p-4 bg-slate-50 rounded-3xl border border-slate-100/50">
+                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">{t('totalPurchases', 'Total Purchases')}</p>
+                                        <p className="text-md font-black text-slate-900">PKR {customer.totalPurchases?.toLocaleString()}</p>
+                                    </div>
+                                    <div className={`p-4 rounded-3xl border border-transparent transition-colors ${customer.outstandingBalance > 0 ? 'bg-amber-50/50 border-amber-100 text-amber-600 shadow-sm shadow-amber-900/5' : 'bg-slate-50 shadow-inner'}`}>
+                                        <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">{t('status')}</p>
+                                        <p className="text-md font-black">
+                                            {customer.outstandingBalance > 0 ? `PKR ${customer.outstandingBalance.toLocaleString()}` : 'Cleared'}
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div className="flex items-center gap-3">
+                                    <button
+                                        onClick={() => openDetailModal(customer)}
+                                        className="flex-1 bg-slate-900 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg shadow-slate-900/10 hover:bg-slate-800 transition-all flex items-center justify-center gap-2"
+                                    >
+                                        <FileBarChart className="w-4 h-4 text-shifa-green" />
+                                        Profile Overview
+                                    </button>
+                                    <div className="flex gap-2">
+                                        <button
+                                            onClick={(e) => openEditModal(e, customer)}
+                                            className="p-4 bg-white border border-slate-100 rounded-2xl text-slate-400 hover:text-shifa-blue hover:border-shifa-blue/30 transition-all shadow-sm"
+                                        >
+                                            <Edit2 className="w-4 h-4" />
+                                        </button>
+                                        <button
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                setSelectedCustomer(customer);
+                                                setIsDeleteModalOpen(true);
+                                            }}
+                                            className="p-4 bg-white border border-slate-100 rounded-2xl text-slate-400 hover:text-rose-500 hover:border-rose-200 transition-all shadow-sm"
+                                        >
+                                            <Trash2 className="w-4 h-4" />
+                                        </button>
+                                    </div>
+                                </div>
+                            </motion.div>
+                        ))
+                    )}
+                </AnimatePresence>
             </div>
 
             {/* === CREATE / EDIT MODAL === */}
@@ -795,6 +860,13 @@ const Customers = () => {
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-4">
+                                    <Link
+                                        to={`/dashboard/ledger/customer?id=${selectedCustomer?._id}`}
+                                        className="flex items-center gap-2 px-6 py-3.5 bg-shifa-blue text-white rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-shifa-blue-dark transition-all shadow-xl shadow-shifa-blue/10"
+                                    >
+                                        <FileBarChart className="w-4 h-4" />
+                                        {isRtl ? 'مکمل کھاتہ' : 'Full Ledger'}
+                                    </Link>
                                     {(selectedCustomer?.outstandingBalance > 0 || customerHistory?.aggregates?.totalDue > 0) && (
                                         <button
                                             onClick={() => setIsPaymentModalOpen(true)}
@@ -814,7 +886,8 @@ const Customers = () => {
                             <div className="px-10 py-4 bg-white/50 border-b border-slate-100 flex gap-6 overflow-x-auto">
                                 {[
                                     { id: 'overview', label: isRtl ? 'پروفائل' : 'Patient Summary', icon: User },
-                                    { id: 'medicines', label: (isRtl ? 'ادوایات کی تفصیل' : 'Medicine Log'), icon: Package }
+                                    { id: 'medicines', label: (isRtl ? 'ادوایات کی تفصیل' : 'Medicine Log'), icon: Package },
+                                    { id: 'udhar', label: (isRtl ? 'ادھار' : 'Credit History'), icon: Banknote }
                                 ].map(tab => (
                                     <button
                                         key={tab.id}
@@ -831,145 +904,116 @@ const Customers = () => {
                             <div className="flex-1 overflow-y-auto p-10">
                                 {detailTab === 'overview' && (
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                                        <div className="bg-white p-8 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-6">
-                                            <h3 className="text-xl font-black text-slate-900 mb-6 flex items-center gap-2">
-                                                <User className="w-5 h-5 text-shifa-blue" />
-                                                Registry Information
+                                        <div className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-sm space-y-8">
+                                            <h3 className="text-2xl font-black text-slate-900 flex items-center gap-3">
+                                                <User className="w-6 h-6 text-shifa-blue" />
+                                                Basic Information
                                             </h3>
-                                            <div className="space-y-4">
-                                                <div className="flex justify-between border-b border-slate-50 pb-4">
-                                                    <span className="text-slate-400 font-bold text-xs uppercase tracking-widest">Full Name</span>
-                                                    <span className="font-black text-slate-800">{selectedCustomer?.name}</span>
+                                            <div className="grid grid-cols-1 gap-6">
+                                                <div className="flex flex-col gap-1">
+                                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Full Name</span>
+                                                    <span className="text-lg font-black text-slate-800">{selectedCustomer?.name}</span>
                                                 </div>
-                                                <div className="flex justify-between border-b border-slate-50 pb-4">
-                                                    <span className="text-slate-400 font-bold text-xs uppercase tracking-widest">Phone Number</span>
-                                                    <span className="font-black text-slate-800">{selectedCustomer?.phone}</span>
+                                                <div className="flex flex-col gap-1">
+                                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Mobile Number</span>
+                                                    <span className="text-lg font-black text-slate-800">{selectedCustomer?.phone}</span>
                                                 </div>
-                                                <div className="flex justify-between border-b border-slate-50 pb-4">
-                                                    <span className="text-slate-400 font-bold text-xs uppercase tracking-widest">Email</span>
-                                                    <span className="font-black text-slate-800">{selectedCustomer?.email || 'N/A'}</span>
+                                                <div className="flex flex-col gap-1">
+                                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Email Address</span>
+                                                    <span className="text-lg font-black text-slate-800">{selectedCustomer?.email || 'Not Provided'}</span>
                                                 </div>
-                                                <div className="flex justify-between border-b border-slate-50 pb-4">
-                                                    <span className="text-slate-400 font-bold text-xs uppercase tracking-widest">Customer Type</span>
-                                                    <span className="px-3 py-1 bg-shifa-blue/10 text-shifa-blue rounded-lg font-black text-[10px] uppercase">{selectedCustomer?.customerType || 'Regular'}</span>
+                                                <div className="flex flex-col gap-1">
+                                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Type</span>
+                                                    <span className="w-fit px-4 py-1 bg-shifa-blue text-white rounded-full font-black text-[10px] uppercase">{selectedCustomer?.customerType || 'Regular'}</span>
                                                 </div>
-                                                <div className="flex justify-between border-b border-slate-50 pb-4">
-                                                    <span className="text-slate-400 font-bold text-xs uppercase tracking-widest">Home Address</span>
-                                                    <span className="font-black text-slate-800 text-right max-w-[200px]">{selectedCustomer?.address || 'N/A'}</span>
+                                                <div className="flex flex-col gap-1">
+                                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Physical Address</span>
+                                                    <span className="text-slate-600 font-bold leading-relaxed">{selectedCustomer?.address || 'No address recorded'}</span>
                                                 </div>
                                             </div>
                                         </div>
 
-                                        <div className="space-y-8">
-                                            <div className="bg-emerald-50 p-8 rounded-[2.5rem] border border-emerald-100 group">
-                                                <p className="text-emerald-600/60 font-black text-[10px] uppercase tracking-[0.2em] mb-1">Total Contribution</p>
-                                                <h4 className="text-4xl font-black text-emerald-900">PKR {selectedCustomer?.totalPurchases?.toLocaleString() || 0}</h4>
-                                                <div className="flex items-center gap-2 mt-4 text-emerald-600 font-black text-[10px] uppercase tracking-widest">
-                                                    <CheckCircle2 className="w-4 h-4" />
-                                                    Active Loyal Member
+                                        <div className="space-y-6">
+                                            <div className="bg-emerald-50 p-10 rounded-[3rem] border border-emerald-100 shadow-sm">
+                                                <p className="text-emerald-600/60 font-black text-[10px] uppercase tracking-[0.2em] mb-2">Total Contribution (LTV)</p>
+                                                <h4 className="text-5xl font-black text-emerald-900 tracking-tight">PKR {selectedCustomer?.totalPurchases?.toLocaleString() || 0}</h4>
+                                                <div className="flex items-center gap-2 mt-6 text-emerald-600 font-black text-[10px] uppercase tracking-widest">
+                                                    <CheckCircle2 className="w-5 h-5" />
+                                                    Active Member Since {format(new Date(selectedCustomer?.createdAt || Date.now()), 'MMM yyyy')}
                                                 </div>
                                             </div>
 
-                                            <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm">
-                                                <div className="grid grid-cols-3 gap-4 text-center">
-                                                    <div>
-                                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Sales</p>
-                                                        <p className="text-xl font-black text-slate-900">{customerHistory?.aggregates?.numberOfSales ?? 0}</p>
-                                                    </div>
-                                                    <div>
-                                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Medicines</p>
-                                                        <p className="text-xl font-black text-slate-900">{customerHistory?.aggregates?.numberOfMedicines ?? 0}</p>
-                                                    </div>
-                                                    <div>
-                                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Type</p>
-                                                        <p className="text-xl font-black text-slate-900">{customerHistory?.aggregates?.customerType ?? selectedCustomer?.customerType ?? 'Regular'}</p>
-                                                    </div>
-                                                </div>
-                                            </div>
-
-                                            <div className="bg-rose-50 p-8 rounded-[2.5rem] border border-rose-100 group">
-                                                <p className="text-rose-600/60 font-black text-[10px] uppercase tracking-[0.2em] mb-1">Pending Balance</p>
-                                                <h4 className="text-4xl font-black text-rose-900">PKR {(customerHistory?.aggregates?.remainingDue ?? customerHistory?.aggregates?.totalDue ?? selectedCustomer?.outstandingBalance ?? 0).toLocaleString()}</h4>
-                                                <div className="flex items-center gap-2 mt-4 text-rose-600 font-black text-[10px] uppercase tracking-widest">
-                                                    <AlertCircle className="w-4 h-4" />
-                                                    Account Settlement Due
-                                                </div>
-                                                {customerHistory?.aggregates && (
-                                                    <div className="mt-4 text-sm text-slate-600 space-y-2">
-                                                        <div className="flex justify-between">
-                                                            <span className="font-bold">Total</span>
-                                                            <span>PKR {(customerHistory?.aggregates?.totalAmount ?? selectedCustomer?.totalPurchases ?? 0).toLocaleString()}</span>
-                                                        </div>
-                                                        <div className="flex justify-between">
-                                                            <span className="font-bold">Discount</span>
-                                                            <span>PKR {(customerHistory?.aggregates?.discountAmount ?? selectedCustomer?.discount ?? 0).toLocaleString()}</span>
-                                                        </div>
-                                                        <div className="flex justify-between">
-                                                            <span className="font-bold">Paid</span>
-                                                            <span>PKR {(customerHistory?.aggregates?.paidAmount ?? selectedCustomer?.paidAmount ?? 0).toLocaleString()}</span>
-                                                        </div>
-                                                        <div className="flex justify-between">
-                                                            <span className="font-bold">Remaining</span>
-                                                            <span className={`font-black ${((customerHistory?.aggregates?.remainingDue ?? selectedCustomer?.outstandingBalance) > 0) ? 'text-rose-600' : 'text-emerald-600'}`}>{(customerHistory?.aggregates?.remainingDue ?? selectedCustomer?.outstandingBalance ?? 0).toLocaleString()}</span>
-                                                        </div>
-                                                    </div>
+                                            <div className={`p-10 rounded-[3rem] border shadow-sm transition-all ${selectedCustomer?.outstandingBalance > 0 ? 'bg-rose-50 border-rose-100' : 'bg-slate-50 border-slate-200 opacity-60'}`}>
+                                                <p className="text-rose-600/60 font-black text-[10px] uppercase tracking-[0.2em] mb-2">Outstanding Dues</p>
+                                                <h4 className={`text-5xl font-black tracking-tight ${selectedCustomer?.outstandingBalance > 0 ? 'text-rose-600' : 'text-slate-400'}`}>
+                                                    PKR {selectedCustomer?.outstandingBalance?.toLocaleString() || 0}
+                                                </h4>
+                                                {selectedCustomer?.outstandingBalance > 0 && (
+                                                    <button
+                                                        onClick={() => setIsPaymentModalOpen(true)}
+                                                        className="mt-8 w-full bg-rose-600 text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg shadow-rose-900/10 hover:bg-rose-700 transition-all flex items-center justify-center gap-2"
+                                                    >
+                                                        <Banknote className="w-5 h-5" />
+                                                        Settle Balance
+                                                    </button>
                                                 )}
                                             </div>
                                         </div>
                                     </div>
                                 )}
 
-                                {/* analytics tab removed per request */}
-
-                                {/* sales/invoices tab removed per request */}
-
                                 {detailTab === 'medicines' && (
-                                    <div className="bg-white rounded-[2.5rem] border border-slate-100 overflow-hidden">
+                                    <div className="bg-white rounded-[3rem] border border-slate-100 overflow-hidden shadow-sm">
                                         <table className="w-full text-left">
-                                            <thead className="bg-slate-50/50">
-                                                <tr>
-                                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest">Medicine Name</th>
-                                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Total Qty</th>
-                                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest text-center">Avg Price</th>
-                                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-widest text-right">Latest Purchase</th>
+                                            <thead className="bg-slate-50/50 border-b border-slate-100">
+                                                <tr className="text-[10px] font-black uppercase tracking-widest text-slate-400">
+                                                    <th className="px-10 py-6">Date</th>
+                                                    <th className="px-6 py-6">Medicine Name</th>
+                                                    <th className="px-6 py-6 text-center">Qty Sold</th>
+                                                    <th className="px-10 py-6 text-right font-black text-slate-900">Total Price</th>
                                                 </tr>
                                             </thead>
                                             <tbody className="divide-y divide-slate-50">
-                                                {isLoadingHistory ? (
-                                                    <tr><td colSpan="4" className="p-20 text-center animate-pulse text-slate-300 font-bold">Mapping Medicine Log...</td></tr>
-                                                ) : customerHistory?.medicineHistory?.length === 0 ? (
+                                                {customerHistory?.medicineHistory?.map((med, i) => (
+                                                    <tr key={i} className="hover:bg-slate-50/50 transition-colors">
+                                                        <td className="px-10 py-5 text-xs font-bold text-slate-400 whitespace-nowrap">
+                                                            {format(new Date(med.date), 'MMM dd, yyyy')}
+                                                        </td>
+                                                        <td className="px-6 py-5 font-black text-slate-800">{med.name}</td>
+                                                        <td className="px-6 py-5 font-bold text-slate-600 text-center">{med.quantity}</td>
+                                                        <td className="px-10 py-5 font-black text-slate-900 text-right">PKR {med.price?.toLocaleString()}</td>
+                                                    </tr>
+                                                ))}
+                                                {(!customerHistory?.medicineHistory || customerHistory.medicineHistory.length === 0) && (
                                                     <tr>
-                                                        <td colSpan="4" className="p-20 text-center">
-                                                            <div className="flex flex-col items-center gap-4">
-                                                                <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center text-slate-300">
-                                                                    <Package className="w-8 h-8" />
-                                                                </div>
-                                                                <p className="text-slate-400 font-bold">{isRtl ? 'ادویات کا ریکارڈ خالی ہے۔ خریداری کے بعد یہاں ادویات کی تفصیل خود بخود شامل ہو جائے گی۔' : 'Medicine log is empty. Itemized purchase history stabilizes automatically after the first transaction.'}</p>
-                                                            </div>
+                                                        <td colSpan="4" className="px-10 py-20 text-center text-slate-400 font-bold uppercase tracking-widest text-xs h-full">
+                                                            No medicine purchases recorded.
                                                         </td>
                                                     </tr>
-                                                ) : (
-                                                    customerHistory?.medicineHistory?.map((item, idx) => (
-                                                        <tr key={idx} className="hover:bg-slate-50/50 transition-colors">
-                                                            <td className="px-8 py-6">
-                                                                <p className="font-black text-slate-900">{item.name}</p>
-                                                            </td>
-                                                            <td className="px-8 py-6 text-center">
-                                                                <span className="px-3 py-1 bg-blue-50 text-blue-600 rounded-full text-[10px] font-black">
-                                                                    {item.quantity} units
-                                                                </span>
-                                                            </td>
-                                                            <td className="px-8 py-6 text-center font-black text-slate-800">
-                                                                PKR {item.price?.toLocaleString()}
-                                                            </td>
-                                                            <td className="px-8 py-6 text-right text-xs font-medium text-slate-400">
-                                                                {new Date(item.date).toLocaleDateString()}
-                                                            </td>
-                                                        </tr>
-                                                    ))
                                                 )}
                                             </tbody>
                                         </table>
+                                    </div>
+                                )}
+
+                                {detailTab === 'udhar' && (
+                                    <div className="bg-white rounded-[3rem] p-16 border border-slate-100 shadow-sm text-center space-y-8 h-[50vh] flex flex-col items-center justify-center">
+                                        <div className="w-24 h-24 bg-shifa-blue/10 rounded-[2.5rem] flex items-center justify-center text-shifa-blue">
+                                            <FileBarChart className="w-10 h-10" />
+                                        </div>
+                                        <div className="max-w-md">
+                                            <h3 className="text-3xl font-black text-slate-900 tracking-tight">Financial Ledger</h3>
+                                            <p className="text-slate-400 font-bold mt-3 leading-relaxed">
+                                                For a complete financial breakdown including debit/credit history, automated sales tracking, and printable statements, please visit the full ledger module.
+                                            </p>
+                                        </div>
+                                        <Link
+                                            to={`/dashboard/ledger/customer?id=${selectedCustomer?._id}`}
+                                            className="bg-slate-900 text-white px-10 py-5 rounded-3xl font-black uppercase tracking-widest shadow-xl shadow-slate-900/10 hover:bg-slate-800 transition-all flex items-center gap-3"
+                                        >
+                                            View Full Ledger Statement
+                                            <ExternalLink className="w-5 h-5 text-shifa-green" />
+                                        </Link>
                                     </div>
                                 )}
                             </div>

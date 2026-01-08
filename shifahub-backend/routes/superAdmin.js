@@ -4,7 +4,8 @@ const router = express.Router();
 import {
     createStore, getAllStores, getStoreById, updateStore, deleteStore,
     createUser, getAllUsers, getUserById, updateUser, deleteUser,
-    getSystemStats, getRecentActivity, setStoreBlocked
+    getSystemStats, getRecentActivity, setStoreBlocked,
+    createGlobalCompany, getAllGlobalCompanies, createGlobalMedicine, getGlobalMedicinesByCompany, getAllGlobalMedicines
 } from '../controllers/superController.js';
 import auth from '../middleware/auth.js';
 import roleCheck from '../middleware/roleCheck.js';
@@ -27,5 +28,12 @@ router.delete('/users/:id', auth, roleCheck('superAdmin'), deleteUser);
 // Stats Route
 router.get('/stats', auth, roleCheck('superAdmin'), getSystemStats);
 router.get('/recent-activity', auth, roleCheck('superAdmin'), getRecentActivity);
+
+// Global Catalog Routes
+router.post('/catalog/companies', auth, roleCheck('superAdmin'), createGlobalCompany);
+router.get('/catalog/companies', auth, roleCheck('superAdmin', 'owner'), getAllGlobalCompanies);
+router.post('/catalog/medicines', auth, roleCheck('superAdmin'), createGlobalMedicine);
+router.get('/catalog/medicines', auth, roleCheck('superAdmin', 'owner'), getAllGlobalMedicines);
+router.get('/catalog/companies/:companyId/medicines', auth, roleCheck('superAdmin', 'owner'), getGlobalMedicinesByCompany);
 
 export default router;

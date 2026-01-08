@@ -24,7 +24,7 @@ const Contact = () => {
             newErrors.email = 'Email is invalid';
         }
         if (!formData.message.trim()) newErrors.message = 'Message is required';
-        
+
         setErrors(newErrors);
         return Object.keys(newErrors).length === 0;
     };
@@ -52,8 +52,8 @@ const Contact = () => {
     };
 
     const contactMethods = [
-        { label: 'Phone', value: '+92 300 1234567', icon: Phone, color: 'text-shifa-blue', bg: 'bg-shifa-blue/5' },
-        { label: 'Email', value: 'hello@shifahub.com', icon: Mail, color: 'text-shifa-green', bg: 'bg-shifa-green/5' },
+        { label: 'Phone', value: '+92 304 0247439', icon: Phone, color: 'text-shifa-blue', bg: 'bg-shifa-blue/5' },
+        { label: 'Email', value: 'naveedulhassan048@gmail.com', icon: Mail, color: 'text-shifa-green', bg: 'bg-shifa-green/5' },
         { label: 'Office', value: 'Peshawar, KP, Pakistan', icon: MapPin, color: 'text-amber-500', bg: 'bg-amber-50' },
     ];
 
@@ -96,9 +96,8 @@ const Contact = () => {
                                                 name="name"
                                                 value={formData.name}
                                                 onChange={handleChange}
-                                                className={`w-full bg-slate-50 border ${
-                                                    errors.name ? 'border-red-500' : 'border-transparent'
-                                                } rounded-2xl px-6 py-4 focus:bg-white focus:border-shifa-blue/20 transition-all font-bold text-slate-900 outline-none`}
+                                                className={`w-full bg-slate-50 border ${errors.name ? 'border-red-500' : 'border-transparent'
+                                                    } rounded-2xl px-6 py-4 focus:bg-white focus:border-shifa-blue/20 transition-all font-bold text-slate-900 outline-none`}
                                                 placeholder="John Doe"
                                             />
                                             {errors.name && <p className="text-red-500 text-sm mt-1">{errors.name}</p>}
@@ -110,9 +109,8 @@ const Contact = () => {
                                                 name="email"
                                                 value={formData.email}
                                                 onChange={handleChange}
-                                                className={`w-full bg-slate-50 border ${
-                                                    errors.email ? 'border-red-500' : 'border-transparent'
-                                                } rounded-2xl px-6 py-4 focus:bg-white focus:border-shifa-blue/20 transition-all font-bold text-slate-900 outline-none`}
+                                                className={`w-full bg-slate-50 border ${errors.email ? 'border-red-500' : 'border-transparent'
+                                                    } rounded-2xl px-6 py-4 focus:bg-white focus:border-shifa-blue/20 transition-all font-bold text-slate-900 outline-none`}
                                                 placeholder="john@example.com"
                                             />
                                             {errors.email && <p className="text-red-500 text-sm mt-1">{errors.email}</p>}
@@ -121,7 +119,7 @@ const Contact = () => {
 
                                     <div className="space-y-2">
                                         <label className="text-sm font-black text-slate-400 uppercase tracking-widest ml-1">Message Subject</label>
-                                        <select 
+                                        <select
                                             name="subject"
                                             value={formData.subject}
                                             onChange={handleChange}
@@ -130,7 +128,7 @@ const Contact = () => {
                                             <option>General Inquiry</option>
                                             <option>Technical Support</option>
                                             <option>Sales & Pricing</option>
-                                            <option>Partnership</option>
+                                            <option>more...</option>
                                         </select>
                                     </div>
 
@@ -141,9 +139,8 @@ const Contact = () => {
                                             rows="5"
                                             value={formData.message}
                                             onChange={handleChange}
-                                            className={`w-full bg-slate-50 border ${
-                                                errors.message ? 'border-red-500' : 'border-transparent'
-                                            } rounded-2xl px-6 py-4 focus:bg-white focus:border-shifa-blue/20 transition-all font-bold text-slate-900 outline-none resize-none`}
+                                            className={`w-full bg-slate-50 border ${errors.message ? 'border-red-500' : 'border-transparent'
+                                                } rounded-2xl px-6 py-4 focus:bg-white focus:border-shifa-blue/20 transition-all font-bold text-slate-900 outline-none resize-none`}
                                             placeholder="Tell us how we can help..."
                                         />
                                         {errors.message && <p className="text-red-500 text-sm mt-1">{errors.message}</p>}
@@ -189,7 +186,7 @@ const Contact = () => {
                                     <h3 className="text-2xl font-black mb-4 tracking-tight">Need 24/7 Priority Support?</h3>
                                     <p className="text-white/80 font-bold text-sm leading-relaxed mb-6">Explore our Premium subscription for dedicated account managers.</p>
                                     <div className="inline-flex items-center gap-2 font-black text-xs uppercase tracking-widest">
-                                        View Pricing 
+                                        View Pricing
                                         <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
                                             <path strokeLinecap="round" strokeLinejoin="round" d="M14 5l7 7m0 0l-7 7m7-7H3" />
                                         </svg>

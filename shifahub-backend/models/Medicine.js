@@ -1,6 +1,27 @@
 // models/Medicine.js
 import mongoose from 'mongoose';
 
+const batchSchema = new mongoose.Schema({
+    batchNumber: { type: String, required: true, uppercase: true, trim: true },
+    quantity: { type: Number, required: true, min: 0 },
+    expiry: { type: Date, required: true },
+    purchasePrice: { type: Number, required: true, min: 0 },
+    salePrice: { type: Number, required: true, min: 0 },
+    mrp: { type: Number, min: 0 },
+    packing: { type: String, trim: true }, // Legacy display string (e.g. "10x10")
+
+    // Advanced Taxation (Defaulting to 0, overridable)
+    gst: { type: Number, default: 0, min: 0 },
+    advanceTax: { type: Number, default: 0, min: 0 },
+    saleTax: { type: Number, default: 0, min: 0 },
+
+    discount: { type: Number, default: 0, min: 0 },
+    supplierId: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' },
+    supplierName: { type: String },
+    salesman: { type: String, trim: true },
+    createdAt: { type: Date, default: Date.now }
+});
+
 const medicineSchema = new mongoose.Schema({
     storeId: {
         type: mongoose.Schema.Types.ObjectId,
@@ -13,63 +34,110 @@ const medicineSchema = new mongoose.Schema({
         trim: true,
         maxlength: 200
     },
-    batchNumber: {
+    barcode: {
         type: String,
-        required: true,
         trim: true,
-        uppercase: true,
-        maxlength: 50
+        index: true,
+        sparse: true // Allows null/undefined to coexist with unique values if we enforced uniqueness, but simple index is robust enough for now
     },
-    expiry: {
-        type: Date,
-        required: true,
+    genericName: {
+        type: String,
+        trim: true,
+        index: true // For searching substitutes
     },
-    purchasePrice: {
+    manufacturer: {
+        type: String, // e.g. GSK, Abbott
+        trim: true
+    },
+    rackLocation: {
+        type: String, // e.g. "Rack A1"
+        trim: true
+    },
+    // Top-level aggregates for easy querying/display
+    totalStock: {
         type: Number,
-        required: true,
-        min: 0
-    },
-    salePrice: {
-        type: Number,
-        required: true,
-        min: 0
-    },
-    stock: {
-        type: Number,
-        required: true,
-        min: 0,
         default: 0,
+        min: 0
     },
     minStock: {
         type: Number,
         default: 5,
         min: 0
     },
-    supplier: {
+    medicineCode: {
         type: String,
-        required: true,
         trim: true,
-        maxlength: 100
+        index: true
     },
-    supplierId: {
+    // Linking to Global Catalog
+    globalMedicineId: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'Supplier',
+        ref: 'GlobalMedicine'
     },
     category: {
         type: String,
         enum: ['Tablet', 'Syrup', 'Injection', 'Cream', 'Others'],
         default: 'Tablet',
     },
+    // ✅ Pro Feature: Flexible Unit Management
+    packing: {
+        unit: { type: String, default: 'box' }, // Primary purchasing unit (e.g. Box)
+        subUnit: { type: String, default: 'strip' }, // Secondary unit (e.g. Strip)
+        perBox: { type: Number, default: 1 }, // How many SubUnits in a Unit?
+        perStrip: { type: Number, default: 1 }, // How many Base Items (Tablets) in a SubUnit?
+        // simple default: 1 Box = 1 Strip = 1 Tablet (for non-divisible items like syrups)
+    },
+    // Store-level default taxes for this medicine
+    gst: { type: Number, default: 0 },
+    advanceTax: { type: Number, default: 0 },
+    saleTax: { type: Number, default: 0 },
+    // Array of batches
+    batches: [batchSchema],
+
+    // Sales History (Outgoing)
+    salesHistory: [{
+        date: { type: Date, default: Date.now },
+        quantity: { type: Number, required: true },
+        salePrice: { type: Number, required: true },
+        totalRevenue: { type: Number, required: true } // Tax/Discount on sale? Maybe later.
+    }],
+
+    // Legacy support / Convenience fields (optional, can be derived)
+    // We might want to keep the "current" or "default" price for quick access
+    currentSalePrice: { type: Number },
+
+    deleted: { type: Boolean, default: false },
     createdAt: {
         type: Date,
         default: Date.now,
     },
 });
 
-// ✅ Critical indexes
+// Calculate total stock before saving
+// Calculate total stock before saving
+medicineSchema.pre('save', async function () {
+    if (this.batches && this.batches.length > 0) {
+        this.totalStock = this.batches.reduce((sum, batch) => sum + batch.quantity, 0);
+
+        // Update current sale price (e.g., from the latest batch or the one expiring soonest)
+        // Let's use the price of the batch that expires next as the "current" price if we were to auto-pick
+        // Or just the latest batch. Let's use Safe default: latest batch added.
+        // Actually, sorting by expiry is better for FIFO.
+        // Let's just update it based on the last added batch for now.
+        const lastBatch = this.batches[this.batches.length - 1];
+        if (lastBatch) {
+            this.currentSalePrice = lastBatch.salePrice;
+        }
+    } else {
+        this.totalStock = 0;
+    }
+});
+
+// Indexes
 medicineSchema.index({ storeId: 1, name: 1 });
-medicineSchema.index({ storeId: 1, batchNumber: 1 });
-medicineSchema.index({ storeId: 1, expiry: 1 });
-medicineSchema.index({ storeId: 1, stock: 1 });
+medicineSchema.index({ storeId: 1, medicineCode: 1 });
+medicineSchema.index({ storeId: 1, globalMedicineId: 1 });
+medicineSchema.index({ storeId: 1, 'batches.batchNumber': 1 });
+medicineSchema.index({ storeId: 1, 'batches.expiry': 1 });
 
 export default mongoose.model('Medicine', medicineSchema);

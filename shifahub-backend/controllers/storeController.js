@@ -2,6 +2,7 @@
 import Store from '../models/Store.js';
 import Sale from '../models/Sale.js';
 import Medicine from '../models/Medicine.js';
+import Expense from '../models/Expense.js'; // Import Expense
 import mongoose from 'mongoose';
 
 // ✅ Get Store Dashboard Stats (Owner Only)
@@ -15,15 +16,42 @@ export const getStoreStats = async (req, res) => {
         // 1. Total Sales Today
         const dailySales = await Sale.aggregate([
             { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: today } } },
-            { $group: { _id: null, total: { $sum: '$netAmount' }, count: { $sum: 1 } } }
+            { $group: { _id: null, total: { $sum: '$total' }, count: { $sum: 1 } } }
         ]);
 
         // 2. Monthly Sales
         const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
         const monthlySales = await Sale.aggregate([
             { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: startOfMonth } } },
-            { $group: { _id: null, total: { $sum: '$netAmount' } } }
+            { $group: { _id: null, total: { $sum: '$total' } } }
         ]);
+
+        // Calculate COGS and Net Profit components
+        const monthlySalesData = await Sale.find({
+            storeId: new mongoose.Types.ObjectId(storeId),
+            createdAt: { $gte: startOfMonth }
+        });
+
+        // Calculate COGS (Cost of Goods Sold)
+        let totalCOGS = 0;
+        monthlySalesData.forEach(sale => {
+            sale.items.forEach(item => {
+                // If purchasePrice was saved, use it. Otherwise approximate from current batch (risky but fallback)
+                // For now, assume 0 if missing to avoid breaking calculation, or maybe 70% of sale? 
+                // Let's rely on purchasePrice being there for new sales.
+                totalCOGS += (item.purchasePrice || 0) * item.quantity;
+            });
+        });
+
+        // Calculate Monthly Expenses
+        const expenses = await Expense.aggregate([
+            { $match: { storeId: new mongoose.Types.ObjectId(storeId), date: { $gte: startOfMonth } } },
+            { $group: { _id: null, total: { $sum: '$amount' } } }
+        ]);
+        const monthlyExpenses = expenses.length > 0 ? expenses[0].total : 0;
+
+        const monthlyRevenue = monthlySales.length > 0 ? monthlySales[0].total : 0;
+        const netProfit = monthlyRevenue - totalCOGS - monthlyExpenses;
 
         // 3. Low Stock Count
         const lowStockCount = await Medicine.countDocuments({ storeId, stock: { $lt: 5 } });
@@ -33,7 +61,8 @@ export const getStoreStats = async (req, res) => {
         const alertThreshold = new Date(today.getTime() + (store.alertDays || 30) * 24 * 60 * 60 * 1000);
         const expiringCount = await Medicine.countDocuments({
             storeId,
-            expiry: { $gte: today, $lte: alertThreshold }
+            deleted: { $ne: true },
+            'batches.expiry': { $gte: today, $lte: alertThreshold }
         });
 
         // 5. Subscription Expiry Warning
@@ -62,7 +91,11 @@ export const getStoreStats = async (req, res) => {
         res.json({
             todaySales: dailySales.length > 0 ? dailySales[0].total : 0,
             todayCount: dailySales.length > 0 ? dailySales[0].count : 0,
-            monthlySales: monthlySales.length > 0 ? monthlySales[0].total : 0,
+            todaySales: dailySales.length > 0 ? dailySales[0].total : 0,
+            todayCount: dailySales.length > 0 ? dailySales[0].count : 0,
+            monthlySales: monthlyRevenue,
+            monthlyExpenses,
+            netProfit,
             lowStockCount,
             expiringCount,
             alertDays: store.alertDays,

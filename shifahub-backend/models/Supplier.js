@@ -34,6 +34,24 @@ const SupplierSchema = new mongoose.Schema({
     type: String,
     trim: true,
   },
+  country: {
+    type: String,
+    default: 'Pakistan'
+  },
+  companyCode: {
+    type: String, // Unique company identifier
+    trim: true,
+    index: true
+  },
+  areaCode: {
+    type: String, // Code for specific area/region
+    trim: true,
+    index: true
+  },
+  globalCompanyId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'GlobalCompany'
+  },
   notes: {
     type: String,
     maxlength: 500,
@@ -41,6 +59,24 @@ const SupplierSchema = new mongoose.Schema({
   isActive: {
     type: Boolean,
     default: true,
+  },
+  totalPurchases: {
+    type: Number,
+    default: 0,
+    min: 0,
+  },
+  paidAmount: {
+    type: Number,
+    default: 0,
+    min: 0,
+  },
+  outstandingBalance: {
+    type: Number,
+    default: 0,
+    min: 0,
+  },
+  lastPurchaseDate: {
+    type: Date,
   },
   createdAt: {
     type: Date,

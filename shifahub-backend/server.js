@@ -26,6 +26,8 @@ import reportRoutes from './routes/report.js';
 import subscriptionRoutes from './routes/subscription.js';
 import paymentRoutes from './routes/payment.js';
 import analyticsRoutes from './routes/analytics.js';
+import expenseRoutes from './routes/expense.js';
+import ledgerRoutes from './routes/ledger.js';
 
 // Initialize Express app
 const app = express();
@@ -101,6 +103,8 @@ app.use('/api/report', reportRoutes);
 app.use('/api/subscription', subscriptionRoutes);
 app.use('/api/payment', paymentRoutes);
 app.use('/api/analytics', analyticsRoutes);
+app.use('/api/expenses', expenseRoutes);
+app.use('/api/ledger', ledgerRoutes);
 
 // ✅ Serve Static Uploads
 import path from 'path';

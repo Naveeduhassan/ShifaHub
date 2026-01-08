@@ -1,27 +1,26 @@
-// routes/sale.js
-import { Router } from 'express';
-import { 
-  createSale, 
-  getSales, 
-  getSaleById, 
-  generateInvoicePDF, 
-  getDailySalesReport,
-  syncOfflineSales 
-} from '../controllers/saleController.js';
-import auth from '../middleware/auth.js';
-import roleCheck from '../middleware/roleCheck.js';
+import express from 'express';
+import { createSale, getSales, getSaleById, generateInvoicePDF, getDailySalesReport, syncOfflineSales, returnSale, deleteSale } from '../controllers/saleController.js';
+import { protect } from '../middleware/auth.js';
+import checkPermission from '../middleware/checkPermission.js';
 import tenant from '../middleware/tenant.js';
 
-const router = Router();
+const router = express.Router();
 
-router.use(auth, tenant);
+router.use(protect, tenant);
 
-// Sales Routes
-router.post('/', roleCheck('owner', 'staff'), createSale);
-router.post('/sync', roleCheck('owner', 'staff'), syncOfflineSales);
-router.get('/', roleCheck('owner', 'staff'), getSales);
-router.get('/:id', roleCheck('owner', 'staff'), getSaleById);
-router.get('/:id/invoice', roleCheck('owner', 'staff'), generateInvoicePDF);
-router.get('/daily-report', roleCheck('owner', 'staff'), getDailySalesReport);
+router.route('/')
+  .post(checkPermission('manage_sales'), createSale)
+  .get(checkPermission('manage_sales'), getSales);
+
+router.post('/sync', checkPermission('manage_sales'), syncOfflineSales);
+router.get('/daily', checkPermission('view_reports'), getDailySalesReport);
+
+router.route('/:id')
+  .get(checkPermission('manage_sales'), getSaleById)
+  .delete(checkPermission('delete_records'), deleteSale);
+
+router.post('/:id/return', checkPermission('manage_sales'), returnSale);
+
+router.get('/:id/invoice', checkPermission('manage_sales'), generateInvoicePDF);
 
 export default router;

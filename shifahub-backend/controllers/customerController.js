@@ -1,5 +1,6 @@
 // controllers/customerController.js
 import Customer from '../models/Customer.js';
+import CustomerLedger from '../models/CustomerLedger.js';
 import { body, validationResult } from 'express-validator';
 import mongoose from 'mongoose';
 
@@ -93,7 +94,7 @@ export const addCustomer = async (req, res) => {
 
 // ✅ Get Customers (Paginated)
 export const getCustomers = async (req, res) => {
-    const { page = 1, limit = 20, q = '' } = req.query;
+    const { page = 1, limit = 20, q = '', hasBalance } = req.query;
     const storeId = req.storeId;
 
     try {
@@ -101,6 +102,10 @@ export const getCustomers = async (req, res) => {
         const limitNum = Math.min(50, Math.max(1, parseInt(limit, 10) || 20));
 
         const filter = { storeId };
+
+        if (hasBalance === 'true') {
+            filter.outstandingBalance = { $gt: 0 };
+        }
         if (q.trim()) {
             const escapeRegex = (str) => str.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
             const safeQuery = escapeRegex(q.trim());
@@ -295,6 +300,9 @@ export const getCustomerHistory = async (req, res) => {
         const medicineHistory = Array.from(medicineHistoryMap.values())
             .sort((a, b) => new Date(b.date) - new Date(a.date));
 
+        // Sort udhar history by date (newest first)
+        const sortedUdharHistory = [...(customer.udharHistory || [])].sort((a, b) => new Date(b.date) - new Date(a.date));
+
         // Compute udhar / aggregate metrics
         const numberOfSales = sales.length;
         const numberOfMedicines = medicineHistory.length;
@@ -308,6 +316,7 @@ export const getCustomerHistory = async (req, res) => {
         res.json({
             customer,
             medicineHistory,
+            udharHistory: sortedUdharHistory,
             aggregates: {
                 numberOfSales,
                 numberOfMedicines,
@@ -324,11 +333,12 @@ export const getCustomerHistory = async (req, res) => {
     }
 };
 
-// ✅ Record Payment (Clear Dues)
+// ✅ Record Payment (Clear Dues) - Synchronized with Ledger
 export const recordPayment = async (req, res) => {
     const { id } = req.params;
-    const { amount, paymentMethod = 'cash' } = req.body;
+    const { amount, paymentMethod = 'cash', description = '', date } = req.body;
     const storeId = req.storeId;
+    const userId = req.userId;
 
     if (!mongoose.Types.ObjectId.isValid(id)) {
         return res.status(400).json({ msg: 'Invalid customer ID' });
@@ -339,22 +349,197 @@ export const recordPayment = async (req, res) => {
         return res.status(400).json({ msg: 'Invalid payment amount' });
     }
 
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    try {
+        const customer = await Customer.findOne({ _id: id, storeId }).session(session);
+        if (!customer) throw new Error('Customer not found');
+
+        const prevBalance = customer.outstandingBalance || 0;
+        const newBalance = Math.max(0, prevBalance - paymentAmount);
+
+        // 1. Create Ledger Entry
+        const ledgerEntry = new CustomerLedger({
+            storeId,
+            customerId: id,
+            type: 'Payment',
+            description: description || 'Payment Received (Profile)',
+            paidAmount: paymentAmount,
+            balance: -paymentAmount,
+            runningBalance: newBalance,
+            paymentMethod,
+            date: date || new Date(),
+            createdBy: userId,
+        });
+        await ledgerEntry.save({ session });
+
+        // 2. Update Customer Profile
+        customer.outstandingBalance = newBalance;
+        customer.paidAmount = (customer.paidAmount || 0) + paymentAmount;
+
+        // Push to legacy udharHistory for backward compatibility
+        customer.udharHistory.push({
+            date: date || new Date(),
+            amount: paymentAmount,
+            description: description,
+            paid: true,
+            paidDate: new Date()
+        });
+
+        await customer.save({ session });
+        await session.commitTransaction();
+
+        res.json({ msg: 'Payment recorded and synced with ledger', customer });
+    } catch (err) {
+        await session.abortTransaction();
+        console.error('Record Payment Error:', err.message);
+        res.status(400).json({ msg: err.message });
+    } finally {
+        session.endSession();
+    }
+};
+
+// ✅ Add Udhar (Credit) - Synchronized with Ledger
+export const addUdhar = async (req, res) => {
+    const { id } = req.params;
+    const { amount, description = '', invoiceNumber, date } = req.body;
+    const storeId = req.storeId;
+    const userId = req.userId;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(400).json({ msg: 'Invalid customer ID' });
+    }
+
+    const udharAmount = parseFloat(amount);
+    if (isNaN(udharAmount) || udharAmount <= 0) {
+        return res.status(400).json({ msg: 'Invalid udhar amount' });
+    }
+
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    try {
+        const customer = await Customer.findOne({ _id: id, storeId }).session(session);
+        if (!customer) throw new Error('Customer not found');
+
+        const prevBalance = customer.outstandingBalance || 0;
+        const newBalance = prevBalance + udharAmount;
+
+        // 1. Create Ledger Entry
+        const ledgerEntry = new CustomerLedger({
+            storeId,
+            customerId: id,
+            type: 'Sale', // Manually added credit acts like a sale
+            description: description || `Manual Udhar: ${invoiceNumber || 'N/A'}`,
+            totalAmount: udharAmount,
+            balance: udharAmount,
+            runningBalance: newBalance,
+            date: date || new Date(),
+            createdBy: userId,
+        });
+        await ledgerEntry.save({ session });
+
+        // 2. Update Customer Profile
+        customer.outstandingBalance = newBalance;
+        customer.totalPurchases = (customer.totalPurchases || 0) + udharAmount;
+        customer.customerType = 'Credit';
+
+        // Legacy history
+        customer.udharHistory.push({
+            date: date || new Date(),
+            amount: udharAmount,
+            description: description,
+            invoiceNumber: invoiceNumber,
+            paid: false
+        });
+
+        await customer.save({ session });
+        await session.commitTransaction();
+
+        res.json({ msg: 'Udhar recorded and synced with ledger', customer });
+    } catch (err) {
+        await session.abortTransaction();
+        console.error('Add Udhar Error:', err.message);
+        res.status(400).json({ msg: err.message });
+    } finally {
+        session.endSession();
+    }
+};
+
+// ✅ Get Customer Udhar History
+export const getCustomerUdharHistory = async (req, res) => {
+    const { id } = req.params;
+    const storeId = req.storeId;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(400).json({ msg: 'Invalid customer ID' });
+    }
+
     try {
         const customer = await Customer.findOne({ _id: id, storeId });
         if (!customer) return res.status(404).json({ msg: 'Customer not found' });
 
-        // Update customer: decrease outstanding, increase paid amount
-        customer.outstandingBalance = Math.max(0, customer.outstandingBalance - paymentAmount);
-        customer.paidAmount = (customer.paidAmount || 0) + paymentAmount;
-
-        await customer.save();
+        // Sort udhar history by date (newest first)
+        const sortedUdharHistory = [...customer.udharHistory].sort((a, b) => new Date(b.date) - new Date(a.date));
 
         res.json({
-            msg: 'Payment recorded successfully',
+            customerName: customer.name,
+            outstandingBalance: customer.outstandingBalance,
+            udharHistory: sortedUdharHistory
+        });
+    } catch (err) {
+        console.error('Get Udhar History Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ Create Customer (for admin to create customers manually)
+export const createCustomer = async (req, res) => {
+    const { name, phone, email, address, customerType = 'Regular', totalPurchases = 0, discount = 0, paidAmount = 0 } = req.body;
+    const storeId = req.storeId;
+
+    try {
+        // Check if customer with this phone already exists
+        const existing = await Customer.findOne({ phone, storeId });
+        if (existing) {
+            return res.status(400).json({ msg: 'Customer with this phone already exists' });
+        }
+
+        // Compute outstanding automatically: total - paid - discount
+        const parsedTotal = parseFloat(totalPurchases) || 0;
+        const parsedPaid = parseFloat(paidAmount) || 0;
+        const parsedDiscount = parseFloat(discount) || 0;
+        const computedOutstanding = Math.max(0, parsedTotal - parsedPaid - parsedDiscount);
+
+        const customer = new Customer({
+            storeId,
+            name,
+            phone,
+            email,
+            address,
+            customerType,
+            medicineHistory: [],
+            totalPurchases: parsedTotal,
+            outstandingBalance: computedOutstanding,
+            discount: parsedDiscount,
+            paidAmount: parsedPaid
+        });
+
+        await customer.save();
+        res.status(201).json({
+            msg: 'Customer created successfully',
             customer
         });
     } catch (err) {
-        console.error('Record Payment Error:', err.message);
+        console.error('Create Customer Error:', err);
+        if (err.name === 'ValidationError') {
+            const errors = Object.values(err.errors).map(e => ({ msg: e.message, param: e.path }));
+            return res.status(400).json({ errors });
+        }
+        if (err.code === 11000) {
+            return res.status(400).json({ msg: 'Duplicate key error', detail: err.keyValue });
+        }
         res.status(500).json({ msg: 'Server error' });
     }
 };

@@ -1,5 +1,6 @@
 // src/pages/suppliers/Suppliers.jsx
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -19,7 +20,8 @@ import {
     History,
     Briefcase,
     ExternalLink,
-    Mail
+    Mail,
+    FileBarChart
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
@@ -38,6 +40,9 @@ const Suppliers = () => {
     const [formData, setFormData] = useState({
         name: '',
         company: '',
+        companyCode: '',
+        areaCode: '',
+        country: 'Pakistan',
         phone: '',
         email: '',
         address: '',
@@ -45,6 +50,8 @@ const Suppliers = () => {
     });
     const [errors, setErrors] = useState({});
     const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+    const [isAddStockModalOpen, setIsAddStockModalOpen] = useState(false);
+    const [stockData, setStockData] = useState({ medicines: [] });
     const [paymentData, setPaymentData] = useState({ amount: '', paymentMethod: 'cash', reference: '', notes: '' });
     const isRtl = i18n.language === 'ur';
     const queryClient = useQueryClient();
@@ -120,16 +127,53 @@ const Suppliers = () => {
         onError: handleApiError
     });
 
+    const addStockMutation = useMutation({
+        mutationFn: (stockInfo) => api.post(`/supplier/${selectedSupplier._id}/add-stock`, stockInfo),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['suppliers'] });
+            queryClient.invalidateQueries({ queryKey: ['supplier-history', selectedSupplier._id] });
+            setIsAddStockModalOpen(false);
+            setStockData({ medicines: [] });
+        },
+        onError: handleApiError
+    });
+
     const resetForm = () => {
         setFormData({
             name: '',
             company: '',
+            companyCode: '',
+            areaCode: '',
+            country: 'Pakistan',
             phone: '',
             email: '',
             address: '',
             notes: ''
         });
         setErrors({});
+    };
+
+    const openAddStockModal = () => {
+        setIsAddStockModalOpen(true);
+        setStockData({ medicines: [{ medicineId: '', quantity: '', purchasePrice: '' }] });
+    };
+
+    const addMedicineToStock = () => {
+        setStockData({
+            medicines: [...stockData.medicines, { medicineId: '', quantity: '', purchasePrice: '' }]
+        });
+    };
+
+    const removeMedicineFromStock = (index) => {
+        if (stockData.medicines.length <= 1) return;
+        const updatedMedicines = stockData.medicines.filter((_, i) => i !== index);
+        setStockData({ medicines: updatedMedicines });
+    };
+
+    const updateMedicineStock = (index, field, value) => {
+        const updatedMedicines = [...stockData.medicines];
+        updatedMedicines[index][field] = value;
+        setStockData({ medicines: updatedMedicines });
     };
 
     const validateForm = () => {
@@ -151,6 +195,9 @@ const Suppliers = () => {
         const payload = {
             name: formData.name,
             company: formData.company,
+            companyCode: formData.companyCode,
+            areaCode: formData.areaCode,
+            country: formData.country,
             phone: formData.phone,
             email: formData.email || undefined,
             address: formData.address || undefined,
@@ -175,6 +222,9 @@ const Suppliers = () => {
         setFormData({
             name: supplier.name || '',
             company: supplier.company || '',
+            companyCode: supplier.companyCode || '',
+            areaCode: supplier.areaCode || '',
+            country: supplier.country || 'Pakistan',
             phone: supplier.phone || '',
             email: supplier.email || '',
             address: supplier.address || '',
@@ -301,10 +351,14 @@ const Suppliers = () => {
                                                     <Building2 className="w-6 h-6" />
                                                 </div>
                                                 <div>
-                                                    <p className="font-black text-slate-900 group-hover:text-shifa-blue transition-colors leading-tight">{supplier.company}</p>
+                                                    <p className="font-black text-slate-900 group-hover:text-shifa-blue transition-colors leading-tight">
+                                                        {supplier.company}
+                                                        {supplier.companyCode && <span className="ml-2 text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-400 font-bold">{supplier.companyCode}</span>}
+                                                    </p>
                                                     <p className="text-xs text-slate-400 font-bold mt-1 flex items-center gap-1">
                                                         <Briefcase className="w-3 h-3" />
                                                         {supplier.name}
+                                                        {supplier.areaCode && <span className="ml-2 text-shifa-blue/60">({supplier.areaCode})</span>}
                                                     </p>
                                                 </div>
                                             </div>
@@ -390,6 +444,26 @@ const Suppliers = () => {
                                         required
                                         error={errors.company}
                                         placeholder="e.g. Standard Distributions"
+                                    />
+                                    <Input
+                                        label={isRtl ? 'کمپنی کوڈ' : 'Company Code'}
+                                        name="companyCode"
+                                        value={formData.companyCode}
+                                        onChange={handleInputChange}
+                                        placeholder="e.g. GSK-PAK"
+                                    />
+                                    <Input
+                                        label={isRtl ? 'ایریا کوڈ' : 'Area Code'}
+                                        name="areaCode"
+                                        value={formData.areaCode}
+                                        onChange={handleInputChange}
+                                        placeholder="e.g. LHR-01"
+                                    />
+                                    <Input
+                                        label={isRtl ? 'ملک' : 'Country'}
+                                        name="country"
+                                        value={formData.country}
+                                        onChange={handleInputChange}
                                     />
                                     <Input
                                         label={isRtl ? 'رابطہ شخص' : 'Representative Name'}
@@ -486,9 +560,18 @@ const Suppliers = () => {
                                         </div>
                                     </div>
                                 </div>
-                                <button onClick={() => setIsDetailModalOpen(false)} className="p-4 hover:bg-slate-50 rounded-3xl transition-all border border-transparent hover:border-slate-100 shadow-sm">
-                                    <X className="w-8 h-8 text-slate-400" />
-                                </button>
+                                <div className="flex items-center gap-4">
+                                    <Link
+                                        to={`/dashboard/ledger/supplier?id=${selectedSupplier?._id}`}
+                                        className="flex items-center gap-2 px-6 py-3.5 bg-slate-900 border border-slate-800 text-white rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-slate-800 transition-all shadow-xl shadow-slate-900/10"
+                                    >
+                                        <FileBarChart className="w-4 h-4 text-shifa-green" />
+                                        {isRtl ? 'کھاتہ دیکھیں' : 'View Ledger'}
+                                    </Link>
+                                    <button onClick={() => setIsDetailModalOpen(false)} className="p-4 hover:bg-slate-50 rounded-3xl transition-all border border-transparent hover:border-slate-100 shadow-sm">
+                                        <X className="w-8 h-8 text-slate-400" />
+                                    </button>
+                                </div>
                             </div>
 
                             {/* Tabs Navigation */}
@@ -675,9 +758,12 @@ const Suppliers = () => {
                                                 <Package className="absolute right-2.5 bottom-2.5 w-32 h-32 text-white/5 group-hover:text-white/10 transition-all rotate-[-10deg]" />
                                                 <h4 className="text-white font-black text-lg mb-1 group-hover:translate-x-1 transition-transform">Quick Procurement</h4>
                                                 <p className="text-slate-400 text-sm font-medium mb-6">Start a new purchase order with this supplier.</p>
-                                                <button className="bg-white text-slate-900 font-black px-6 py-3 rounded-2xl flex items-center gap-2 hover:bg-shifa-blue hover:text-white transition-all">
+                                                <button
+                                                    onClick={openAddStockModal}
+                                                    className="bg-white text-slate-900 font-black px-6 py-3 rounded-2xl flex items-center gap-2 hover:bg-shifa-blue hover:text-white transition-all"
+                                                >
                                                     <Plus className="w-4 h-4" />
-                                                    Create Order
+                                                    Add Stock
                                                 </button>
                                             </div>
                                         </div>
@@ -906,6 +992,110 @@ const Suppliers = () => {
                     </div>
                 )}
             </AnimatePresence >
+
+            {/* Add Stock Modal */}
+            <AnimatePresence>
+                {isAddStockModalOpen && selectedSupplier && (
+                    <div className="fixed inset-0 z-100 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md">
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.95 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            exit={{ opacity: 0, scale: 0.95 }}
+                            className="bg-white rounded-[3rem] shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden"
+                            dir={isRtl ? 'rtl' : 'ltr'}
+                        >
+                            <div className="p-10 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
+                                <div>
+                                    <h2 className="text-3xl font-black text-slate-900 tracking-tight">
+                                        Add Stock from {selectedSupplier.company}
+                                    </h2>
+                                    <p className="text-slate-500 font-bold mt-1 uppercase tracking-widest text-[10px]">Stock Management</p>
+                                </div>
+                                <button onClick={() => setIsAddStockModalOpen(false)} className="p-3 hover:bg-white rounded-2xl transition-all border border-transparent hover:border-slate-200">
+                                    <X className="w-6 h-6 text-slate-400" />
+                                </button>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto p-10 space-y-6">
+                                <div className="space-y-4">
+                                    {stockData.medicines.map((med, index) => (
+                                        <div key={index} className="grid grid-cols-12 gap-4 p-4 bg-slate-50 rounded-2xl">
+                                            <div className="col-span-5">
+                                                <label className="text-xs font-black text-slate-500 uppercase tracking-wider block mb-2">Medicine</label>
+                                                <select
+                                                    value={med.medicineId}
+                                                    onChange={(e) => updateMedicineStock(index, 'medicineId', e.target.value)}
+                                                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-shifa-blue/20 focus:border-shifa-blue"
+                                                >
+                                                    <option value="">Select Medicine</option>
+                                                    {/* We would fetch medicines here */}
+                                                </select>
+                                            </div>
+                                            <div className="col-span-3">
+                                                <label className="text-xs font-black text-slate-500 uppercase tracking-wider block mb-2">Quantity</label>
+                                                <input
+                                                    type="number"
+                                                    value={med.quantity}
+                                                    onChange={(e) => updateMedicineStock(index, 'quantity', e.target.value)}
+                                                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-shifa-blue/20 focus:border-shifa-blue"
+                                                    placeholder="Quantity"
+                                                />
+                                            </div>
+                                            <div className="col-span-3">
+                                                <label className="text-xs font-black text-slate-500 uppercase tracking-wider block mb-2">Price</label>
+                                                <input
+                                                    type="number"
+                                                    step="0.01"
+                                                    value={med.purchasePrice}
+                                                    onChange={(e) => updateMedicineStock(index, 'purchasePrice', e.target.value)}
+                                                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-shifa-blue/20 focus:border-shifa-blue"
+                                                    placeholder="Price per unit"
+                                                />
+                                            </div>
+                                            <div className="col-span-1 flex items-end">
+                                                {stockData.medicines.length > 1 && (
+                                                    <button
+                                                        onClick={() => removeMedicineFromStock(index)}
+                                                        className="w-full p-3 bg-red-50 text-red-500 rounded-xl hover:bg-red-100 transition-colors"
+                                                    >
+                                                        <Trash2 className="w-5 h-5" />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+
+                                <button
+                                    type="button"
+                                    onClick={addMedicineToStock}
+                                    className="w-full py-4 bg-slate-100 text-slate-600 font-black rounded-2xl hover:bg-slate-200 transition-all flex items-center justify-center gap-2"
+                                >
+                                    <Plus className="w-5 h-5" />
+                                    Add Another Medicine
+                                </button>
+                            </div>
+
+                            <div className="p-10 bg-slate-50 border-t border-slate-100 flex gap-4">
+                                <button
+                                    onClick={() => addStockMutation.mutate({ supplierId: selectedSupplier._id, medicines: stockData.medicines })}
+                                    disabled={addStockMutation.isPending}
+                                    className="flex-1 bg-shifa-blue text-white font-black py-5 rounded-3xl hover:bg-blue-700 transition-all shadow-xl shadow-blue-500/10 active:scale-95 disabled:opacity-50"
+                                >
+                                    {addStockMutation.isPending ? 'Adding Stock...' : 'Add Stock to Inventory'}
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsAddStockModalOpen(false)}
+                                    className="flex-1 bg-white text-slate-500 font-black py-5 rounded-3xl hover:bg-slate-50 border border-slate-200 transition-all active:scale-95"
+                                >
+                                    Cancel
+                                </button>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
         </motion.div >
     );
 };

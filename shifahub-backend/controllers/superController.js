@@ -2,6 +2,8 @@
 import Store from '../models/Store.js';
 import User from '../models/User.js';
 import Sale from '../models/Sale.js';
+import GlobalCompany from '../models/GlobalCompany.js';
+import GlobalMedicine from '../models/GlobalMedicine.js';
 
 // Create New Store + Owner Account
 export const createStore = async (req, res) => {
@@ -306,5 +308,76 @@ export const getSystemStats = async (req, res) => {
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');
+  }
+};
+
+// --- Global Catalog Management ---
+
+// ✅ Create Global Company
+export const createGlobalCompany = async (req, res) => {
+  const { name, code, country } = req.body;
+  try {
+    const existing = await GlobalCompany.findOne({ $or: [{ name: name.trim() }, { code: code.toUpperCase() }] });
+    if (existing) return res.status(400).json({ msg: 'Company with this name or code already exists' });
+
+    const company = new GlobalCompany({ name, code: code.toUpperCase(), country });
+    await company.save();
+    res.status(201).json(company);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+export const getAllGlobalCompanies = async (req, res) => {
+  try {
+    const companies = await GlobalCompany.find().sort({ name: 1 });
+    res.json(companies);
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+// ✅ Global Medicine CRUD
+export const createGlobalMedicine = async (req, res) => {
+  const { name, medicineCode, genericName, manufacturerId, category, defaultGST, defaultAdvanceTax, defaultSaleTax } = req.body;
+  try {
+    const existing = await GlobalMedicine.findOne({ medicineCode: medicineCode.toUpperCase() });
+    if (existing) return res.status(400).json({ msg: 'Medicine code already exists' });
+
+    const medicine = new GlobalMedicine({
+      name,
+      medicineCode: medicineCode.toUpperCase(),
+      genericName,
+      manufacturer: manufacturerId,
+      category,
+      defaultGST,
+      defaultAdvanceTax,
+      defaultSaleTax
+    });
+
+    await medicine.save();
+    res.status(201).json(medicine);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+export const getGlobalMedicinesByCompany = async (req, res) => {
+  try {
+    const medicines = await GlobalMedicine.find({ manufacturer: req.params.companyId });
+    res.json(medicines);
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+export const getAllGlobalMedicines = async (req, res) => {
+  try {
+    const medicines = await GlobalMedicine.find().populate('manufacturer', 'name code');
+    res.json(medicines);
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
   }
 };

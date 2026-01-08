@@ -123,6 +123,7 @@ const MySubscription = () => {
         switch (status) {
             case 'active': return 'text-shifa-green bg-shifa-green/10 border-shifa-green/20';
             case 'grace_period': return 'text-orange-600 bg-orange-100 border-orange-200';
+            case 'pending': return 'text-amber-600 bg-amber-50 border-amber-200';
             case 'expired': return 'text-red-600 bg-red-100 border-red-200';
             case 'blocked': return 'text-red-700 bg-red-200 border-red-300';
             default: return 'text-slate-600 bg-slate-100 border-slate-200';
@@ -133,6 +134,7 @@ const MySubscription = () => {
         const statusMap = {
             active: t('subscription.active'),
             grace_period: t('subscription.gracePeriod'),
+            pending: isRtl ? 'تصدیق کے عمل میں' : 'Pending Verification',
             expired: t('subscription.expired'),
             blocked: t('subscription.blocked'),
             trial: t('subscription.trial')

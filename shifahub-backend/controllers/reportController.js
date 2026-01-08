@@ -1,312 +1,372 @@
 // controllers/reportController.js
-import Sale from '../models/Sale.js';
 import Medicine from '../models/Medicine.js';
+import Sale from '../models/Sale.js';
+import Expense from '../models/Expense.js';
 import mongoose from 'mongoose';
-import moment from 'moment';
 
-// ✅ Sales Report (supports custom ranges)
+// ✅ Get Inventory/Purchase Report
+export const getInventoryReport = async (req, res) => {
+    const { startDate, endDate, groupBy, filter } = req.body;
+    const storeId = req.storeId;
+
+    try {
+        // If no startDate provided, we'll show all (be lenient)
+        const start = startDate ? new Date(startDate) : new Date(0);
+        const end = endDate ? new Date(endDate) : new Date();
+        end.setHours(23, 59, 59, 999);
+
+        const pipeline = [
+            { $match: { storeId: new mongoose.Types.ObjectId(storeId) } },
+            { $unwind: '$batches' },
+            {
+                $match: {
+                    // If startDate is 1970 (new Date(0)), we basically show all batches
+                    'batches.createdAt': { $gte: start, $lte: end },
+                    ...(filter?.company && { 'batches.supplierName': { $regex: filter.company, $options: 'i' } }),
+                    ...(filter?.salesman && { 'batches.salesman': { $regex: filter.salesman, $options: 'i' } })
+                }
+            },
+            {
+                $project: {
+                    medicineName: '$name',
+                    genericName: '$genericName',
+                    manufacturer: '$manufacturer',
+                    batch: '$batches',
+                }
+            }
+        ];
+
+        // Grouping
+        let groupStage = {};
+
+        switch (groupBy) {
+            case 'medicine':
+                groupStage = {
+                    _id: '$medicineName',
+                    genericName: { $first: '$genericName' },
+                    manufacturer: { $first: '$manufacturer' },
+                    items: {
+                        $push: {
+                            batchNumber: '$batch.batchNumber',
+                            expiry: '$batch.expiry',
+                            quantity: '$batch.quantity',
+                            purchasePrice: '$batch.purchasePrice'
+                        }
+                    },
+                    totalQuantity: { $sum: '$batch.quantity' },
+                    totalCost: { $sum: { $multiply: ['$batch.quantity', '$batch.purchasePrice'] } }
+                };
+                break;
+            case 'company':
+                groupStage = {
+                    _id: '$batch.supplierName',
+                    items: {
+                        $push: {
+                            medicine: '$medicineName',
+                            genericName: '$genericName',
+                            batch: {
+                                batchNumber: '$batch.batchNumber',
+                                expiry: '$batch.expiry',
+                                quantity: '$batch.quantity',
+                                purchasePrice: '$batch.purchasePrice'
+                            }
+                        }
+                    },
+                    totalQuantity: { $sum: '$batch.quantity' },
+                    totalCost: { $sum: { $multiply: ['$batch.quantity', '$batch.purchasePrice'] } }
+                };
+                break;
+            case 'salesman':
+                groupStage = {
+                    _id: '$batch.salesman',
+                    items: {
+                        $push: {
+                            medicine: '$medicineName',
+                            genericName: '$genericName',
+                            batch: {
+                                batchNumber: '$batch.batchNumber',
+                                expiry: '$batch.expiry',
+                                quantity: '$batch.quantity',
+                                purchasePrice: '$batch.purchasePrice'
+                            }
+                        }
+                    },
+                    totalQuantity: { $sum: '$batch.quantity' },
+                    totalCost: { $sum: { $multiply: ['$batch.quantity', '$batch.purchasePrice'] } }
+                };
+                break;
+            default:
+                groupStage = {
+                    _id: null,
+                    items: { $push: { medicine: '$medicineName', batch: '$batch' } },
+                    totalQuantity: { $sum: '$batch.quantity' },
+                    totalCost: { $sum: { $multiply: ['$batch.quantity', '$batch.purchasePrice'] } }
+                };
+        }
+
+        pipeline.push({ $group: groupStage });
+        pipeline.push({ $sort: { _id: 1 } });
+
+        const report = await Medicine.aggregate(pipeline);
+
+        res.json({ report, meta: { startDate, endDate, groupBy } });
+    } catch (err) {
+        console.error('Report Error:', err);
+        res.status(500).json({ msg: 'Server error generating report' });
+    }
+};
+
+// ✅ Get Daily Sales Report
 export const getDailySalesReport = async (req, res) => {
     const { date, startDate, endDate } = req.query;
     const storeId = req.storeId;
 
     try {
         let start, end;
-
         if (startDate && endDate) {
-            start = moment(startDate).startOf('day').toDate();
-            end = moment(endDate).endOf('day').toDate();
+            start = new Date(startDate);
+            end = new Date(endDate);
+            end.setHours(23, 59, 59, 999);
         } else {
-            const targetDate = date ? moment(date) : moment();
-            start = targetDate.clone().startOf('day').toDate();
-            end = targetDate.clone().endOf('day').toDate();
+            const queryDate = date ? new Date(date) : new Date();
+            start = new Date(queryDate.setHours(0, 0, 0, 0));
+            end = new Date(queryDate.setHours(23, 59, 59, 999));
         }
 
         const sales = await Sale.find({
-            storeId,
-            createdAt: { $gte: start, $lte: end }
-        });
+            storeId: new mongoose.Types.ObjectId(storeId),
+            createdAt: { $gte: start, $lte: end },
+            paymentStatus: { $ne: 'Cancelled' }
+        }).sort({ createdAt: -1 });
 
-        // Get unique medicine IDs from all sales to fetch in one query
-        const medicineIds = [...new Set(sales.flatMap(sale => sale.items.map(item => item.medicineId)))];
-        const medicines = await Medicine.find({ _id: { $in: medicineIds } });
-        const medicineMap = new Map(medicines.map(med => [med._id.toString(), med]));
-
-        // Calculate total sales and profit robustly
-        let totalSalesCalculated = 0;
-        let totalProfitCalculated = 0;
-
-        for (const sale of sales) {
-            let saleRevenue = 0;
-            for (const item of sale.items) {
-                const medicine = medicineMap.get(item.medicineId.toString());
-                let itemPrice = item.salePrice || 0;
-
-                // Robust Fallback: If item has 0 price, use current medicine price
-                if (itemPrice === 0 && medicine) {
-                    itemPrice = medicine.salePrice;
-                }
-
-                const itemRevenue = itemPrice * item.quantity;
-                const itemCost = (medicine?.purchasePrice || 0) * item.quantity;
-
-                saleRevenue += itemRevenue;
-                totalProfitCalculated += (itemRevenue - itemCost);
-            }
-            // Fallback to sale.total if item calculation yields 0 but sale.total is populated
-            totalSalesCalculated += (saleRevenue === 0 && sale.total > 0) ? sale.total : saleRevenue;
-        }
-
-        const totalDiscount = sales.reduce((sum, sale) => sum + (sale.discount || 0), 0);
+        const totalSales = sales.reduce((sum, sale) => sum + (sale.total || 0), 0);
+        const totalDiscount = sales.reduce((sum, sale) => sum + (sale.discountAmount || 0), 0);
         const totalTransactions = sales.length;
-        const totalItems = sales.reduce((sum, sale) => sum + sale.items.length, 0);
+
+        // Calculate total profit
+        let totalProfit = 0;
+        const totalCOGS = sales.reduce((sum, sale) => {
+            return sum + sale.items.reduce((itemSum, item) => itemSum + ((item.purchasePrice || 0) * item.quantity), 0);
+        }, 0);
+
+        totalProfit = totalSales - totalCOGS;
 
         res.json({
-            period: {
-                start: start.toISOString(),
-                end: end.toISOString()
-            },
+            period: { start, end },
             summary: {
-                totalSales: parseFloat(totalSalesCalculated.toFixed(2)),
-                totalDiscount: parseFloat(totalDiscount.toFixed(2)),
+                totalSales,
+                totalProfit,
                 totalTransactions,
-                totalItems,
-                totalProfit: parseFloat(totalProfitCalculated.toFixed(2))
+                totalDiscount
             },
             sales
         });
     } catch (err) {
-        console.error('Sales Report Error:', err.message);
-        res.status(500).json({ msg: 'Server error' });
+        console.error('Daily Sales Report Error:', err);
+        res.status(500).json({ msg: 'Server error fetching daily sales' });
     }
 };
 
-// ✅ Profit/Loss Report (supports ranges)
+
+
+// ✅ Get Profit & Loss Report
 export const getProfitLossReport = async (req, res) => {
     const { startDate, endDate } = req.query;
     const storeId = req.storeId;
 
     try {
-        const start = startDate ? moment(startDate).startOf('day').toDate() : moment().startOf('day').toDate();
-        const end = endDate ? moment(endDate).endOf('day').toDate() : moment().endOf('day').toDate();
+        const start = startDate ? new Date(startDate) : new Date(new Date().setDate(new Date().getDate() - 30));
+        const end = endDate ? new Date(endDate) : new Date();
+        end.setHours(23, 59, 59, 999);
 
-        const sales = await Sale.find({
-            storeId,
-            createdAt: { $gte: start, $lte: end }
-        });
-
-        let totalRevenue = 0;
-        let totalCost = 0;
-        let totalProfit = 0;
-
-        // Get unique medicine IDs for mapping
-        const medicineIds = [...new Set(sales.flatMap(s => s.items.map(i => i.medicineId)))];
-        const medicines = await Medicine.find({ _id: { $in: medicineIds } });
-        const medicineMap = new Map(medicines.map(m => [m._id.toString(), m]));
-
-        for (const sale of sales) {
-            let saleRevenue = 0;
-            for (const item of sale.items) {
-                const medicine = medicineMap.get(item.medicineId.toString());
-                let itemPrice = item.salePrice || 0;
-
-                // Fallback to current medicine price if historical price is missing/0
-                if (itemPrice === 0 && medicine) {
-                    itemPrice = medicine.salePrice;
+        // 1. Calculate Revenue (Total Sales)
+        const sales = await Sale.aggregate([
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    createdAt: { $gte: start, $lte: end },
+                    paymentStatus: { $ne: 'Cancelled' }
                 }
-
-                const itemRevenue = itemPrice * item.quantity;
-                const itemCost = (medicine?.purchasePrice || 0) * item.quantity;
-
-                saleRevenue += itemRevenue;
-                totalCost += itemCost;
-                totalProfit += (itemRevenue - itemCost);
-            }
-            // Add saleRevenue (calculated) or fallback to sale.total
-            totalRevenue += (saleRevenue === 0 && sale.total > 0) ? sale.total : saleRevenue;
-        }
-
-        const profitMargin = totalRevenue > 0 ? ((totalProfit / totalRevenue) * 100).toFixed(2) : 0;
-
-        res.json({
-            period: { start, end },
-            summary: {
-                totalRevenue: parseFloat(totalRevenue.toFixed(2)),
-                totalCost: parseFloat(totalCost.toFixed(2)),
-                totalProfit: parseFloat(totalProfit.toFixed(2)),
-                profitMargin: parseFloat(profitMargin),
-                totalTransactions: sales.length
-            }
-        });
-    } catch (err) {
-        console.error('Profit/Loss Report Error:', err.message);
-        res.status(500).json({ msg: 'Server error' });
-    }
-};
-
-// ✅ Expiry Loss Report (supports ranges)
-export const getExpiryLossReport = async (req, res) => {
-    const { startDate, endDate } = req.query;
-    const storeId = req.storeId;
-
-    try {
-        // By default, show loss from last 3 months to today
-        const start = startDate ? moment(startDate).startOf('day').toDate() : moment().subtract(3, 'months').startOf('day').toDate();
-        const end = endDate ? moment(endDate).endOf('day').toDate() : moment().endOf('day').toDate();
-
-        const expiredMedicines = await Medicine.find({
-            storeId,
-            expiry: { $gte: start, $lte: end, $lt: new Date() }
-        });
-
-        let totalLoss = 0;
-        const lossDetails = expiredMedicines.map(med => {
-            const loss = med.purchasePrice * med.stock;
-            totalLoss += loss;
-            return {
-                name: med.name,
-                batchNumber: med.batchNumber,
-                expiry: med.expiry,
-                stock: med.stock,
-                purchasePrice: med.purchasePrice,
-                totalLoss: parseFloat(loss.toFixed(2))
-            };
-        });
-
-        res.json({
-            period: { start, end },
-            summary: {
-                totalExpiredItems: expiredMedicines.length,
-                totalLoss: parseFloat(totalLoss.toFixed(2)),
-                totalUnits: expiredMedicines.reduce((sum, med) => sum + med.stock, 0)
             },
-            expiredMedicines: lossDetails
-        });
-    } catch (err) {
-        console.error('Expiry Loss Report Error:', err.message);
-        res.status(500).json({ msg: 'Server error' });
-    }
-};
-
-// ✅ Top Selling Medicines Report (supports ranges)
-export const getTopSellingReport = async (req, res) => {
-    const { limit = 10, startDate, endDate } = req.query;
-    const storeId = req.storeId;
-
-    try {
-        const start = startDate ? moment(startDate).startOf('day').toDate() : moment().startOf('day').toDate();
-        const end = endDate ? moment(endDate).endOf('day').toDate() : moment().endOf('day').toDate();
-
-        const sales = await Sale.find({
-            storeId,
-            createdAt: { $gte: start, $lte: end }
-        });
-
-        const medicineSales = {};
-        for (const sale of sales) {
-            for (const item of sale.items) {
-                const medId = item.medicineId.toString();
-                if (!medicineSales[medId]) {
-                    medicineSales[medId] = {
-                        medicineId: item.medicineId,
-                        totalQuantity: 0,
-                        totalRevenue: 0,
-                        name: item.name // SaleItem keeps name/batch
-                    };
+            {
+                $group: {
+                    _id: null,
+                    totalRevenue: { $sum: '$total' },
+                    totalCOGS: { $sum: '$totalCOGS' }, // Assuming totalCOGS is stored in Sale
+                    totalRefunds: { $sum: '$refundedAmount' },
+                    totalDiscounts: { $sum: '$discountAmount' }
                 }
-                medicineSales[medId].totalQuantity += item.quantity;
-                medicineSales[medId].totalRevenue += (item.salePrice || 0) * item.quantity;
             }
+        ]);
+
+        const { totalRevenue = 0, totalCOGS = 0, totalRefunds = 0, totalDiscounts = 0 } = sales[0] || {};
+
+        // 2. Calculate Expenses
+        const expenses = await Expense.aggregate([
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    date: { $gte: start, $lte: end }
+                }
+            },
+            {
+                $group: {
+                    _id: null,
+                    totalExpenses: { $sum: '$amount' }
+                }
+            }
+        ]);
+
+        const { totalExpenses = 0 } = expenses[0] || {};
+
+        // 3. Net Profit Calculation
+        const netSales = totalRevenue - totalRefunds;
+
+        // If totalCOGS is not saved in Sale, we need to calculate it from items
+        // Since we are inside aggregate, let's assume it might be missing and fallback
+        let effectiveCOGS = totalCOGS;
+        if (totalCOGS === 0 && totalRevenue > 0) {
+            // Fallback calculation if totalCOGS was not pre-calculated on record
+            const salesWithItems = await Sale.find({
+                storeId,
+                createdAt: { $gte: start, $lte: end },
+                paymentStatus: { $ne: 'Cancelled' }
+            });
+            effectiveCOGS = salesWithItems.reduce((sum, sale) => {
+                return sum + sale.items.reduce((itemSum, item) => itemSum + ((item.purchasePrice || 0) * item.quantity), 0);
+            }, 0);
         }
 
-        const topSelling = Object.values(medicineSales)
-            .sort((a, b) => b.totalQuantity - a.totalQuantity)
-            .slice(0, parseInt(limit));
-
-        const medicineIds = topSelling.map(s => s.medicineId);
-        const medicines = await Medicine.find({ _id: { $in: medicineIds } });
-        const medicineMap = new Map(medicines.map(m => [m._id.toString(), m]));
-
-        const results = topSelling.map(item => {
-            const medId = item.medicineId.toString();
-            const med = medicineMap.get(medId);
-            let finalRevenue = item.totalRevenue;
-
-            // Fallback: If revenue is 0 (missing salePrice), use current salePrice
-            if (finalRevenue === 0 && med) {
-                finalRevenue = med.salePrice * item.totalQuantity;
-            }
-
-            return {
-                name: item.name,
-                category: med?.category || 'Medicine',
-                totalQuantity: item.totalQuantity,
-                totalRevenue: parseFloat(finalRevenue.toFixed(2))
-            };
-        });
+        const grossProfit = netSales - effectiveCOGS;
+        const netProfit = grossProfit - totalExpenses;
+        const profitMargin = netSales > 0 ? (netProfit / netSales) * 100 : 0;
 
         res.json({
             period: { start, end },
-            topSellingMedicines: results
+            summary: {
+                totalRevenue,
+                totalCost: effectiveCOGS + totalExpenses,
+                totalExpenses,
+                totalCOGS: effectiveCOGS,
+                totalRefunds,
+                netSales,
+                grossProfit,
+                netProfit,
+                profitMargin
+            }
         });
+
     } catch (err) {
-        console.error('Top Selling Report Error:', err.message);
-        res.status(500).json({ msg: 'Server error' });
+        console.error('Profit/Loss Report Error:', err);
+        res.status(500).json({ msg: 'Server error fetching profit/loss report' });
     }
 };
 
-// ✅ Monthly Summary (Custom Month Picker wrapper)
-export const getMonthlySalesReport = async (req, res) => {
-    const { month, year } = req.query;
+// ✅ Get Expiry Loss Report
+export const getExpiryLossReport = async (req, res) => {
+    const storeId = req.storeId;
+    const { days = 30, startDate, endDate } = req.query;
+
+    try {
+        let limitDate;
+        if (startDate && endDate) {
+            // If range provided, we might want to see what expires in that range
+            limitDate = new Date(endDate);
+        } else {
+            limitDate = new Date();
+            limitDate.setDate(limitDate.getDate() + parseInt(days));
+        }
+
+        const expiredBatches = await Medicine.aggregate([
+            { $match: { storeId: new mongoose.Types.ObjectId(storeId) } },
+            { $unwind: '$batches' },
+            {
+                $match: {
+                    'batches.expiry': { $lte: limitDate },
+                    'batches.quantity': { $gt: 0 }
+                }
+            },
+            {
+                $project: {
+                    name: 1,
+                    category: 1,
+                    batchNumber: '$batches.batchNumber',
+                    expiryDate: '$batches.expiry',
+                    quantity: '$batches.quantity',
+                    purchasePrice: '$batches.purchasePrice',
+                    lossAmount: { $multiply: ['$batches.quantity', '$batches.purchasePrice'] }
+                }
+            },
+            { $sort: { 'expiryDate': 1 } }
+        ]);
+
+        const totalLoss = expiredBatches.reduce((acc, batch) => acc + batch.lossAmount, 0);
+        const totalUnits = expiredBatches.reduce((acc, batch) => acc + batch.quantity, 0);
+
+        res.json({
+            params: { days: parseInt(days) },
+            summary: {
+                totalLoss,
+                totalExpiredItems: expiredBatches.length,
+                totalUnits
+            },
+            batches: expiredBatches
+        });
+
+    } catch (err) {
+        console.error('Expiry Loss Report Error:', err);
+        res.status(500).json({ msg: 'Server error fetching expiry report' });
+    }
+};
+
+// ✅ Get Top Selling Products
+export const getTopSellingProducts = async (req, res) => {
+    const { limit = 5, startDate, endDate } = req.query;
     const storeId = req.storeId;
 
     try {
-        const targetMonth = month ? parseInt(month) : moment().month() + 1;
-        const targetYear = year ? parseInt(year) : moment().year();
+        const start = startDate ? new Date(startDate) : new Date(0);
+        const end = endDate ? new Date(endDate) : new Date();
 
-        const startOfMonth = moment([targetYear, targetMonth - 1]).startOf('month').toDate();
-        const endOfMonth = moment([targetYear, targetMonth - 1]).endOf('month').toDate();
+        const topSellingMedicines = await Sale.aggregate([
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    createdAt: { $gte: start, $lte: end },
+                    paymentStatus: { $ne: 'Cancelled' }
+                }
+            },
+            { $unwind: '$items' },
+            {
+                $group: {
+                    _id: '$items.medicineId',
+                    name: { $first: '$items.name' },
+                    totalQuantity: { $sum: '$items.quantity' },
+                    totalRevenue: { $sum: '$items.total' }
+                }
+            },
+            // Lookup category if needed
+            {
+                $lookup: {
+                    from: 'medicines',
+                    localField: '_id',
+                    foreignField: '_id',
+                    as: 'medDetails'
+                }
+            },
+            {
+                $addFields: {
+                    category: { $arrayElemAt: ['$medDetails.category', 0] }
+                }
+            },
+            { $sort: { totalQuantity: -1 } },
+            { $limit: parseInt(limit) }
+        ]);
 
-        // Reuse the same logic as daily/range sales
-        const sales = await Sale.find({
-            storeId,
-            createdAt: { $gte: startOfMonth, $lte: endOfMonth }
-        });
-
-        const medicineIds = [...new Set(sales.flatMap(s => s.items.map(i => i.medicineId)))];
-        const medicines = await Medicine.find({ _id: { $in: medicineIds } });
-        const medicineMap = new Map(medicines.map(m => [m._id.toString(), m]));
-
-        let calculatedRevenue = 0;
-        let calculatedProfit = 0;
-        sales.forEach(sale => {
-            let saleRevenue = 0;
-            sale.items.forEach(item => {
-                const med = medicineMap.get(item.medicineId.toString());
-                let itemPrice = item.salePrice || 0;
-                if (itemPrice === 0 && med) itemPrice = med.salePrice;
-
-                const itemRevenue = itemPrice * item.quantity;
-                const itemCost = (med?.purchasePrice || 0) * item.quantity;
-
-                saleRevenue += itemRevenue;
-                calculatedProfit += (itemRevenue - itemCost);
-            });
-            // Use calculated saleRevenue or fallback to sale.total
-            calculatedRevenue += (saleRevenue === 0 && sale.total > 0) ? sale.total : saleRevenue;
-        });
-
-        res.json({
-            month: targetMonth,
-            year: targetYear,
-            summary: {
-                totalSales: parseFloat(calculatedRevenue.toFixed(2)),
-                totalProfit: parseFloat(calculatedProfit.toFixed(2)),
-                totalTransactions: sales.length,
-                averageDailySales: parseFloat((calculatedRevenue / moment(endOfMonth).date()).toFixed(2))
-            }
-        });
+        res.json({ topSellingMedicines });
     } catch (err) {
-        console.error('Monthly Summary Error:', err.message);
-        res.status(500).json({ msg: 'Server error' });
+        console.error('Top Selling Error:', err);
+        res.status(500).json({ msg: 'Server error fetching top selling products' });
     }
 };
+

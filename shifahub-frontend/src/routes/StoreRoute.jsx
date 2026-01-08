@@ -50,7 +50,8 @@ const StoreRoute = ({ children }) => {
     const status = subData?.status;
     const isSubscriptionValid = status === 'active' ||
         status === 'grace_period' ||
-        status === 'trial';
+        status === 'trial' ||
+        status === 'pending';
 
     // Allowed paths when subscription is invalid
     // We must allow the subscription page itself so they can pay

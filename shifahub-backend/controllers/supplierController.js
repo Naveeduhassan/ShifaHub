@@ -1,5 +1,6 @@
 // controllers/supplierController.js
 import Supplier from '../models/Supplier.js';
+import SupplierLedger from '../models/SupplierLedger.js';
 import Medicine from '../models/Medicine.js';
 import Purchase from '../models/Purchase.js';
 import { body, validationResult } from 'express-validator';
@@ -49,6 +50,120 @@ export const addSupplier = async (req, res) => {
             return res.status(400).json({ msg: 'Duplicate key error', detail: err.keyValue });
         }
         res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ Add Stock from Supplier (Professional Purchase & Ledger)
+export const addStockFromSupplier = async (req, res) => {
+    const { supplierId, medicines, paidAmount = 0, invoiceNumber, notes, purchaseDate } = req.body;
+    const storeId = req.storeId;
+    const userId = req.user?.id;
+
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    try {
+        const supplier = await Supplier.findOne({ _id: supplierId, storeId }).session(session);
+        if (!supplier) throw new Error('Supplier not found');
+
+        let totalPurchaseAmount = 0;
+        const purchaseItems = [];
+
+        for (const medData of medicines) {
+            const { medicineId, quantity, purchasePrice, salePrice, batchNumber, expiry } = medData;
+
+            const medicine = await Medicine.findOne({ _id: medicineId, storeId }).session(session);
+            if (!medicine) throw new Error(`Medicine not found: ${medicineId}`);
+
+            const qty = parseInt(quantity, 10);
+            const pPrice = parseFloat(purchasePrice);
+            const lineTotal = pPrice * qty;
+            totalPurchaseAmount += lineTotal;
+
+            // Update Medicine Stock and Batches
+            medicine.totalStock += qty;
+
+            // Check if batch exists, else add new
+            const bIndex = medicine.batches.findIndex(b => b.batchNumber === batchNumber);
+            if (bIndex > -1) {
+                medicine.batches[bIndex].quantity += qty;
+            } else {
+                medicine.batches.push({
+                    batchNumber,
+                    quantity: qty,
+                    purchasePrice: pPrice,
+                    salePrice: parseFloat(salePrice) || medicine.currentSalePrice || 0,
+                    expiry: expiry || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
+                });
+            }
+
+            // History
+            medicine.purchaseHistory.push({
+                date: purchaseDate || new Date(),
+                quantity: qty,
+                purchasePrice: pPrice,
+                supplierId: supplier._id,
+                supplierName: supplier.company,
+                totalCost: lineTotal
+            });
+
+            await medicine.save({ session });
+
+            purchaseItems.push({
+                medicineId,
+                name: medicine.name,
+                quantity: qty,
+                purchasePrice: pPrice,
+                total: lineTotal
+            });
+        }
+
+        // Create Purchase Record
+        const purchase = new Purchase({
+            storeId,
+            supplierId,
+            items: purchaseItems,
+            totalAmount: totalPurchaseAmount,
+            paidAmount: parseFloat(paidAmount),
+            balanceAmount: totalPurchaseAmount - parseFloat(paidAmount),
+            purchaseDate: purchaseDate || new Date(),
+            invoiceNumber,
+            notes
+        });
+        await purchase.save({ session });
+
+        // Create Supplier Ledger Entry
+        const balanceChange = totalPurchaseAmount - parseFloat(paidAmount);
+        const ledgerEntry = new SupplierLedger({
+            storeId,
+            supplierId,
+            purchaseId: purchase._id,
+            type: 'Purchase',
+            description: `Purchase: ${invoiceNumber || 'N/A'}`,
+            totalAmount: totalPurchaseAmount,
+            paidAmount: parseFloat(paidAmount),
+            balance: balanceChange,
+            runningBalance: (supplier.outstandingBalance || 0) + balanceChange,
+            createdBy: userId
+        });
+        await ledgerEntry.save({ session });
+
+        // Update Supplier Account
+        supplier.outstandingBalance = (supplier.outstandingBalance || 0) + balanceChange;
+        supplier.totalPurchases += totalPurchaseAmount;
+        supplier.paidAmount += parseFloat(paidAmount);
+        supplier.lastPurchaseDate = purchaseDate || new Date();
+        await supplier.save({ session });
+
+        await session.commitTransaction();
+        res.status(201).json({ msg: 'Stock added and ledger updated', purchase });
+
+    } catch (err) {
+        await session.abortTransaction();
+        console.error('Purchase Error:', err.message);
+        res.status(400).json({ msg: err.message });
+    } finally {
+        session.endSession();
     }
 };
 

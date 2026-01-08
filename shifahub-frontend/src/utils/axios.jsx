@@ -1,6 +1,6 @@
 // src/utils/axios.js
 import axios from 'axios';
-import { getToken } from './auth';
+import { getToken, logout } from './auth';
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api',
@@ -25,8 +25,7 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
-      localStorage.removeItem('token');
-      // window.location.href = '/auth/login';
+      logout(); // Use the logout function to handle cleanup and redirect
     }
     return Promise.reject(error);
   }

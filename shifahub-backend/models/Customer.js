@@ -77,6 +77,16 @@ const customerSchema = new mongoose.Schema({
       invoiceNumber: String
     }
   ],
+  udharHistory: [
+    {
+      date: { type: Date, default: Date.now },
+      amount: { type: Number, required: true },
+      description: String,
+      invoiceNumber: String,
+      paid: { type: Boolean, default: false },
+      paidDate: Date
+    }
+  ],
   createdAt: {
     type: Date,
     default: Date.now,

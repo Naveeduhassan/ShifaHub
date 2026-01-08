@@ -228,13 +228,13 @@ export const getAllPayments = async (req, res) => {
 
 export const getMySubscription = async (req, res) => {
     // Support both store-based subscriptions and self-registered user trials
-    const storeId = req.storeId;
+    const storeId = req.storeId || (req.user && req.user.storeId);
 
     try {
         if (storeId) {
             const subscription = await Subscription.findOne({
                 storeId,
-                status: { $in: ['active', 'grace_period'] }
+                status: { $in: ['active', 'grace_period', 'pending'] }
             })
                 .populate('planId', 'name price durationType features maxStaff')
                 .sort({ createdAt: -1 });
@@ -243,7 +243,7 @@ export const getMySubscription = async (req, res) => {
                 return res.json({ subscription: null, status: 'trial', msg: 'No active subscription' });
             }
 
-            const daysRemaining = Math.ceil((subscription.endDate - new Date()) / (1000 * 60 * 60 * 24));
+            const daysRemaining = subscription.endDate ? Math.ceil((subscription.endDate - new Date()) / (1000 * 60 * 60 * 24)) : 0;
             const isExpiringSoon = daysRemaining <= 7;
 
             return res.json({ subscription, status: subscription.status, daysRemaining, isExpiringSoon, isTrial: false });

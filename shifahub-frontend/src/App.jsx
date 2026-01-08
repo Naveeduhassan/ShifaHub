@@ -35,9 +35,14 @@ import StartTrial from './pages/subscription/StartTrial';
 import AdminSubscriptions from './pages/admin/AdminSubscriptions';
 import AdminPayments from './pages/admin/AdminPayments';
 import AdminProfile from './pages/admin/AdminProfile';
+import ExpenseList from './pages/expenses/ExpenseList';
+import CustomerLedger from './pages/ledger/CustomerLedger';
+import SupplierLedger from './pages/ledger/SupplierLedger';
+import CatalogImport from './pages/inventory/CatalogImport';
 
 // Routes
 import ProtectedRoute from './routes/ProtectedRoute';
+import PermissionRoute from './routes/PermissionRoute';
 import AdminRoute from './routes/AdminRoute';
 import StoreRoute from './routes/StoreRoute';
 
@@ -58,8 +63,8 @@ function App() {
 
         <Route path="/auth/login" element={<Login />} />
         <Route path="/auth/register" element={<Register />} />
-  <Route path="/auth/forgot" element={<ForgotPassword />} />
-  <Route path="/auth/reset-password" element={<ResetPassword />} />
+        <Route path="/auth/forgot" element={<ForgotPassword />} />
+        <Route path="/auth/reset-password" element={<ResetPassword />} />
 
         {/* Admin Routes */}
         <Route
@@ -91,12 +96,56 @@ function App() {
           }
         >
           <Route index element={<StoreDashboard />} />
-          <Route path="medicines" element={<MedicineList />} />
-          <Route path="sales" element={<Sales />} />
-          <Route path="suppliers" element={<Suppliers />} />
-          <Route path="customers" element={<Customers />} />
-          <Route path="staff" element={<StaffManagement />} />
-          <Route path="reports" element={<Reports />} />
+          <Route path="medicines" element={
+            <PermissionRoute required="manage_medicines">
+              <MedicineList />
+            </PermissionRoute>
+          } />
+          <Route path="inventory/catalog" element={
+            <PermissionRoute required="manage_medicines">
+              <CatalogImport />
+            </PermissionRoute>
+          } />
+          <Route path="sales" element={
+            <PermissionRoute required="manage_sales">
+              <Sales />
+            </PermissionRoute>
+          } />
+          <Route path="suppliers" element={
+            <PermissionRoute required="manage_suppliers">
+              <Suppliers />
+            </PermissionRoute>
+          } />
+          <Route path="customers" element={
+            <PermissionRoute required="manage_customers">
+              <Customers />
+            </PermissionRoute>
+          } />
+          <Route path="ledger/customer" element={
+            <PermissionRoute required="manage_customers">
+              <CustomerLedger />
+            </PermissionRoute>
+          } />
+          <Route path="ledger/supplier" element={
+            <PermissionRoute required="manage_suppliers">
+              <SupplierLedger />
+            </PermissionRoute>
+          } />
+          <Route path="expenses" element={
+            <PermissionRoute required="manage_sales">
+              <ExpenseList />
+            </PermissionRoute>
+          } />
+          <Route path="staff" element={
+            <PermissionRoute required="manage_staff">
+              <StaffManagement />
+            </PermissionRoute>
+          } />
+          <Route path="reports" element={
+            <PermissionRoute required="view_reports">
+              <Reports />
+            </PermissionRoute>
+          } />
           <Route path="notifications" element={<Notifications />} />
           <Route path="subscription" element={<MySubscription />} />
           <Route path="subscription/start" element={<StartTrial />} />

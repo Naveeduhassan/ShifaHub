@@ -10,9 +10,10 @@ import {
     AlertTriangle,
     ArrowUpRight,
     ArrowDownRight,
-    Calendar,
     Users,
-    Clock
+    Clock,
+    DollarSign,
+    Briefcase
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -49,7 +50,9 @@ const StoreDashboard = () => {
 
     const statCards = [
         { label: t('todaySales'), value: `PKR ${stats?.todaySales?.toLocaleString() || 0}`, icon: TrendingUp, delta: stats?.todayCount + ' sales', positive: true, color: 'text-shifa-blue', bg: 'bg-blue-50', path: '/dashboard/sales' },
-        { label: t('monthlySales'), value: `PKR ${stats?.monthlySales?.toLocaleString() || 0}`, icon: ShoppingCart, delta: '+5.4%', positive: true, color: 'text-shifa-green', bg: 'bg-green-50', path: '/dashboard/sales' },
+        { label: t('monthlySales'), value: `PKR ${stats?.monthlySales?.toLocaleString() || 0}`, icon: ShoppingCart, delta: 'Total items', positive: true, color: 'text-shifa-green', bg: 'bg-green-50', path: '/dashboard/sales' },
+        { label: t('expenses', 'Monthly Exp.'), value: `PKR ${stats?.monthlyExpenses?.toLocaleString() || 0}`, icon: Briefcase, delta: 'Operating', positive: false, color: 'text-rose-500', bg: 'bg-rose-50', path: '/dashboard/expenses' },
+        { label: t('netProfit', 'Net Profit'), value: `PKR ${stats?.netProfit?.toLocaleString() || 0}`, icon: DollarSign, delta: 'Revenue - COGS', positive: true, color: 'text-emerald-600', bg: 'bg-emerald-50', path: '/dashboard/reports' },
         { label: t('lowStock'), value: stats?.lowStockCount || 0, icon: Package, delta: 'Check soon', positive: false, color: 'text-red-500', bg: 'bg-red-50', path: '/dashboard/medicines' },
         { label: t('expiringSoon'), value: stats?.expiringCount || 0, icon: AlertTriangle, delta: `${stats?.alertDays || 30} days`, positive: false, color: 'text-amber-500', bg: 'bg-amber-50', path: '/dashboard/medicines' }
     ];
@@ -116,7 +119,7 @@ const StoreDashboard = () => {
                 </motion.div>
             )}
 
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-6">
                 {statCards.map((stat, i) => (
                     <motion.div
                         key={i}
@@ -151,7 +154,7 @@ const StoreDashboard = () => {
                             <p className="text-slate-400 text-sm font-bold">{t('realTimeLog')}</p>
                         </div>
                         <button
-                            onClick={() => navigate('/dashboard/sales')}
+                            onClick={() => navigate('/dashboard/sales', { state: { tab: 'history' } })}
                             className="text-shifa-blue font-black text-sm uppercase tracking-widest hover:underline"
                         >
                             {t('viewAll')}
@@ -207,7 +210,7 @@ const StoreDashboard = () => {
                         ) : expiringMedicines?.length > 0 ? (
                             expiringMedicines.map((med) => (
                                 <div
-                                    key={med._id}
+                                    key={`${med._id}-${med.batchNumber}`}
                                     onClick={() => navigate(`/dashboard/medicines?highlight=${med._id}`)}
                                     className="flex gap-4 p-5 bg-white/5 rounded-3xl border border-white/10 hover:bg-white/10 transition-all cursor-pointer group"
                                 >

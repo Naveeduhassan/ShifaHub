@@ -52,18 +52,26 @@ export const getStaff = async (req, res) => {
 export const addStaff = async (req, res) => {
     const errors = validationResult(req);
     if (!errors.isEmpty()) {
-        return res.status(400).json({ errors: errors.array() });
+        console.error('Staff Validation Errors:', JSON.stringify(errors.array(), null, 2));
+        return res.status(400).json({
+            msg: 'Validation failed',
+            errors: errors.array()
+        });
     }
+
+    console.log('Add Staff Request Body:', JSON.stringify(req.body, null, 2));
+    console.log('Store ID:', req.storeId);
+    console.log('User Role:', req.user?.role);
 
     const { name, email, password, permissions } = req.body;
     const storeId = req.storeId;
 
     // ✅ Enforce Max Staff Limit
     try {
-        const plan = req.store.subscriptionId?.planId;
-        // If no plan (trial expired) or no active sub, strict mode says they shouldn't be here (middleware handles locking).
-        // But double check limits just in case.
-        if (plan) {
+        const plan = req.store?.subscriptionId?.planId;
+        // If no plan, allow creation (trial users or stores without subscription limits)
+        // The subscription middleware already blocks access if subscription is expired
+        if (plan && plan.maxStaff) {
             const currentStaffCount = await User.countDocuments({ storeId, role: 'staff', isActive: true });
             if (currentStaffCount >= plan.maxStaff) {
                 return res.status(400).json({
@@ -73,7 +81,8 @@ export const addStaff = async (req, res) => {
         }
     } catch (err) {
         console.error('Limit Check Error:', err);
-        return res.status(500).json({ msg: 'Error checking limits' });
+        // Don't block staff creation if limit check fails, just log the error
+        console.warn('Proceeding with staff creation despite limit check error');
     }
 
     try {
@@ -82,15 +91,10 @@ export const addStaff = async (req, res) => {
             return res.status(400).json({ msg: 'Email already registered' });
         }
 
-        // Hash password
-        const hashedPassword = password
-            ? await bcrypt.hash(password, 12)
-            : await bcrypt.hash('default123', 12); // Temporary default
-
         const staff = new User({
             name,
             email,
-            password: hashedPassword,
+            password: password || 'default123', // Model's pre-save hook will hash this
             role: 'staff',
             storeId,
             permissions: permissions || ['view_dashboard', 'manage_sales'],
@@ -110,7 +114,8 @@ export const addStaff = async (req, res) => {
         });
     } catch (err) {
         console.error('Add Staff Error:', err.message);
-        res.status(500).json({ msg: 'Server error' });
+        console.error('Full Error:', err);
+        res.status(500).json({ msg: 'Server error', error: err.message });
     }
 };
 
@@ -215,8 +220,8 @@ export const resetStaffPassword = async (req, res) => {
             return res.status(404).json({ msg: 'Staff member not found' });
         }
 
-        // ✅ CRITICAL: Hash password
-        staff.password = await bcrypt.hash(newPassword, 12);
+        // Set new password - model's pre-save hook will hash it
+        staff.password = newPassword;
         await staff.save();
 
         res.json({ msg: 'Password reset successfully' });

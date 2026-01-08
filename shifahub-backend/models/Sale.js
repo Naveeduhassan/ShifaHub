@@ -10,6 +10,7 @@ const SaleItemSchema = new mongoose.Schema({
   name: { type: String, required: true },
   batchNumber: { type: String, required: true },
   salePrice: { type: Number, required: true },
+  purchasePrice: { type: Number }, // Track COGS
   quantity: { type: Number, required: true },
   total: { type: Number, required: true },
 });
@@ -21,6 +22,7 @@ const SaleSchema = new mongoose.Schema({
     required: true,
   },
   customerName: { type: String, default: 'Guest' },
+  customerEmail: String,
   customerPhone: String,
   customerId: {
     type: mongoose.Schema.Types.ObjectId,
@@ -28,16 +30,37 @@ const SaleSchema = new mongoose.Schema({
   },
   items: [SaleItemSchema],
   subtotal: { type: Number, required: true },
+  discountAmount: { type: Number, default: 0 }, // Fixed discount amount
+  discountPercentage: { type: Number, default: 0 }, // New discount percentage field
+  taxAmount: { type: Number, default: 0 }, // New: Tax
   total: { type: Number, required: true },
   paidAmount: { type: Number, required: true },
   changeDue: { type: Number, default: 0 },
-  discount: { type: Number, default: 0 }, // Added discount field
-  paymentStatus: { type: String, enum: ['Paid', 'Pending', 'Refunded'], default: 'Paid' }, // Added paymentStatus field
-  paymentMethod: {
-    type: String,
-    enum: ['cash', 'card', 'mobile'],
-    default: 'cash',
+  paymentStatus: { type: String, enum: ['Paid', 'Partially Paid', 'Unpaid', 'Refunded', 'Partially Returned', 'Credit'], default: 'Paid' },
+  paymentMethod: { type: String, enum: ['cash', 'card', 'online'], default: 'cash' },
+  paymentReference: { type: String }, // New: Cheque/Transaction ID
+
+  // Professional Details
+  doctorName: { type: String }, // New
+  patientDetails: {
+    age: { type: Number },
+    gender: { type: String, enum: ['Male', 'Female', 'Other'] }
   },
+  notes: { type: String }, // New: Accounting notes
+
+  // Returns Management
+  returns: [{
+    date: { type: Date, default: Date.now },
+    reason: String,
+    totalAmount: Number,
+    items: [{
+      medicineId: { type: mongoose.Schema.Types.ObjectId, ref: 'Medicine' },
+      batchNumber: String,
+      quantity: Number,
+      amount: Number
+    }]
+  }],
+  refundedAmount: { type: Number, default: 0 },
   invoiceNumber: { type: String }, // ✅ No unique constraint
   isSynced: { type: Boolean, default: true },
   offlineId: { type: String },

@@ -11,7 +11,7 @@ import {
     validateSupplier,
 } from '../controllers/supplierController.js';
 import auth from '../middleware/auth.js';
-import roleCheck from '../middleware/roleCheck.js';
+import checkPermission from '../middleware/checkPermission.js';
 import tenant from '../middleware/tenant.js';
 
 const router = Router();
@@ -19,13 +19,13 @@ const router = Router();
 // All routes protected + tenant-isolated
 router.use(auth, tenant);
 
-// Staff can view/add/update; only Owner can delete
-router.post('/', roleCheck('owner', 'staff'), validateSupplier, addSupplier);
-router.get('/', roleCheck('owner', 'staff'), getSuppliers);
-router.get('/search', roleCheck('owner', 'staff'), searchSuppliers);
-router.get('/:id', roleCheck('owner', 'staff'), getSupplierById);
-router.get('/:id/history', roleCheck('owner', 'staff'), getSupplierHistory);
-router.put('/:id', roleCheck('owner', 'staff'), validateSupplier, updateSupplier);
-router.delete('/:id', roleCheck('owner'), deleteSupplier);
+// Use permissions instead of roleCheck
+router.post('/', checkPermission('manage_suppliers'), validateSupplier, addSupplier);
+router.get('/', checkPermission('manage_suppliers'), getSuppliers);
+router.get('/search', checkPermission('manage_suppliers'), searchSuppliers);
+router.get('/:id', checkPermission('manage_suppliers'), getSupplierById);
+router.get('/:id/history', checkPermission('manage_suppliers'), getSupplierHistory);
+router.put('/:id', checkPermission('manage_suppliers'), validateSupplier, updateSupplier);
+router.delete('/:id', checkPermission('delete_records'), deleteSupplier);
 
 export default router;
