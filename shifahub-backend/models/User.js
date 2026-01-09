@@ -21,6 +21,10 @@ const UserSchema = new mongoose.Schema({
     minlength: 6,
     select: false, // Don't return password in responses
   },
+  employeeId: {
+    type: String, // Custom Staff ID (e.g., "S-001")
+    trim: true,
+  },
   role: {
     type: String,
     enum: ['superAdmin', 'owner', 'staff'],

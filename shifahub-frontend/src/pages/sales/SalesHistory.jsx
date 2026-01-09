@@ -68,21 +68,16 @@ const SalesHistory = ({ isRtl }) => {
         }
 
         try {
-            await api.post(`/sale/${selectedSale._id}/return`, {
+            const res = await api.post(`/sale/${selectedSale._id}/return`, {
                 items: itemsToReturn,
                 reason: returnReason
             });
-            alert('Return processed successfully');
+            alert(`Return Processed Successfully by Staff ID: ${res.data.returnId || 'Unknown'}\nRecorded in Invoice & Audit Logs.`);
             setIsReturnModalOpen(false);
             refetch();
         } catch (err) {
             console.error(err);
             alert(`Return Failed: ${err.response?.data?.msg || err.message}`);
-        } finally {
-            // The original instruction had a syntax error here: `ert(error.response?.data?.msg || 'Return failed');`
-            // Assuming the intention was to either remove it or have an empty finally block,
-            // or perhaps to close the modal in case of error as well.
-            // For now, keeping it empty to maintain syntactic correctness while adhering to the change.
         }
     };
 
@@ -156,6 +151,11 @@ const SalesHistory = ({ isRtl }) => {
                                         </div>
                                     </div>
                                     <div className="flex items-center gap-6">
+                                        {/* Sold By Display */}
+                                        <div className="text-right hidden sm:block">
+                                            <p className="text-xs text-slate-400 font-bold uppercase">Sold By</p>
+                                            <p className="font-black text-slate-700 font-mono text-sm">{sale.salesmanEmployeeId || 'OWNER'}</p>
+                                        </div>
                                         <div className="text-right">
                                             <p className="text-xs text-slate-400 font-bold uppercase">Total</p>
                                             <p className="font-black text-slate-900">PKR {sale.total.toLocaleString()}</p>
@@ -190,6 +190,33 @@ const SalesHistory = ({ isRtl }) => {
                                                             </div>
                                                         ))}
                                                     </div>
+
+                                                    {/* Returns History */}
+                                                    {sale.returns && sale.returns.length > 0 && (
+                                                        <div className="mt-6">
+                                                            <h4 className="text-xs font-bold text-red-400 uppercase tracking-widest mb-3 flex items-center gap-1">
+                                                                <RotateCcw className="w-3 h-3" /> Returns History
+                                                            </h4>
+                                                            <div className="space-y-2">
+                                                                {sale.returns.map((ret, rIdx) => (
+                                                                    <div key={rIdx} className="bg-red-50 p-3 rounded-xl border border-red-100 text-sm">
+                                                                        <div className="flex justify-between items-center mb-2 border-b border-red-100 pb-2">
+                                                                            <span className="font-bold text-red-800">{new Date(ret.date).toLocaleDateString()}</span>
+                                                                            <span className="text-[10px] font-black uppercase bg-white px-2 py-0.5 rounded text-red-500 border border-red-100">
+                                                                                Staff: {ret.returnedByEmployeeId || 'N/A'}
+                                                                            </span>
+                                                                        </div>
+                                                                        {ret.items.map((ri, riIdx) => (
+                                                                            <div key={riIdx} className="flex justify-between text-xs text-red-700 mb-1">
+                                                                                <span>{ri.quantity}x {sale.items.find(i => i.medicineId === ri.medicineId)?.name || 'Item'}</span>
+                                                                                <span className="font-bold">- PKR {ri.amount}</span>
+                                                                            </div>
+                                                                        ))}
+                                                                    </div>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    )}
                                                 </div>
                                                 <div className="flex flex-col justify-between">
                                                     <div>
@@ -252,6 +279,7 @@ const SalesHistory = ({ isRtl }) => {
                                                         </button>
                                                         {/* Invoice download would go here */}
                                                         <button
+                                                            onClick={() => handleDownloadInvoice(sale._id)}
                                                             className="flex-1 bg-shifa-blue hover:bg-blue-600 text-white py-3 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-200"
                                                         >
                                                             <Download className="w-4 h-4" /> Invoice

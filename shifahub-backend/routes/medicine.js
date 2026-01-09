@@ -28,7 +28,7 @@ router.post('/catalog/import', checkPermission('manage_medicines'), importGlobal
 router.post('/catalog/import-company', checkPermission('manage_medicines'), importCompanyMedicines);
 router.get('/medicines', checkPermission(['manage_medicines', 'manage_sales']), getMedicines); // Or just auth for reading? Assuming manage access needed.
 router.get('/search', checkPermission(['manage_medicines', 'manage_sales']), searchMedicines);
-router.get('/medicines/expiring', checkPermission('manage_medicines'), getExpiringMedicines);
+router.get('/medicines/expiring', checkPermission(['manage_medicines', 'manage_sales', 'view_reports']), getExpiringMedicines);
 router.get('/medicines/:id', checkPermission(['manage_medicines', 'manage_sales']), getMedicineById);
 router.put('/medicines/:id', checkPermission('manage_medicines'), updateMedicine);
 router.delete('/medicines/:id', checkPermission('delete_records'), deleteMedicine);

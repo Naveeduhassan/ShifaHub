@@ -71,6 +71,8 @@ const MedicineList = () => {
         expiry: '',
         quantity: '',
         packing: '',
+        perBox: 1, // Default 1 Strip per Box
+        perStrip: 1, // Default 1 Tablet per Strip
         purchasePrice: '',
         salePrice: '',
         mrp: '',
@@ -353,6 +355,8 @@ const MedicineList = () => {
                     expiry: formData.expiry,
                     quantity: formData.quantity,
                     packing: formData.packing,
+                    perBox: formData.perBox,
+                    perStrip: formData.perStrip,
                     purchasePrice: formData.purchasePrice,
                     salePrice: formData.salePrice,
                     mrp: formData.mrp,
@@ -738,8 +742,16 @@ const MedicineList = () => {
                                                     <input type="number" required={showNewBatchFields} value={formData.quantity} onChange={(e) => setFormData({ ...formData, quantity: e.target.value })} className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white transition-all font-bold" />
                                                 </div>
                                                 <div className="space-y-2">
-                                                    <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Packing</label>
-                                                    <input type="text" value={formData.packing} onChange={(e) => setFormData({ ...formData, packing: e.target.value })} placeholder="e.g. 1x10" className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white transition-all font-bold" />
+                                                    <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Packing Structure</label>
+                                                    <div className="flex gap-2">
+                                                        <input type="number" min="1" placeholder="Strips/Box" value={formData.perBox} onChange={(e) => setFormData({ ...formData, perBox: e.target.value })} className="w-1/2 px-4 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white transition-all font-bold" />
+                                                        <span className="self-center font-bold text-slate-300">x</span>
+                                                        <input type="number" min="1" placeholder="Tabs/Strip" value={formData.perStrip} onChange={(e) => setFormData({ ...formData, perStrip: e.target.value })} className="w-1/2 px-4 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white transition-all font-bold" />
+                                                    </div>
+                                                </div>
+                                                <div className="space-y-2">
+                                                    <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Packing Display</label>
+                                                    <input type="text" value={formData.packing} onChange={(e) => setFormData({ ...formData, packing: e.target.value })} placeholder="e.g. 10x10" className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white transition-all font-bold" />
                                                 </div>
                                                 <div className="space-y-2">
                                                     <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Purchase Price *</label>

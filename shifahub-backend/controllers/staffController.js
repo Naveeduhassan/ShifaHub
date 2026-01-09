@@ -2,6 +2,7 @@
 import User from '../models/User.js';
 import { body, validationResult } from 'express-validator';
 import bcrypt from 'bcryptjs';
+import { logAudit } from '../services/auditService.js';
 
 export const validateStaff = [
     body('name')
@@ -63,7 +64,7 @@ export const addStaff = async (req, res) => {
     console.log('Store ID:', req.storeId);
     console.log('User Role:', req.user?.role);
 
-    const { name, email, password, permissions } = req.body;
+    const { name, email, password, permissions, employeeId } = req.body;
     const storeId = req.storeId;
 
     // ✅ Enforce Max Staff Limit
@@ -91,6 +92,12 @@ export const addStaff = async (req, res) => {
             return res.status(400).json({ msg: 'Email already registered' });
         }
 
+        // Check duplicate Employee ID within store
+        if (employeeId) {
+            const existingId = await User.findOne({ storeId, employeeId });
+            if (existingId) return res.status(400).json({ msg: `Staff ID ${employeeId} is already assigned.` });
+        }
+
         const staff = new User({
             name,
             email,
@@ -98,10 +105,21 @@ export const addStaff = async (req, res) => {
             role: 'staff',
             storeId,
             permissions: permissions || ['view_dashboard', 'manage_sales'],
-            isActive: true
+            isActive: true,
+            employeeId: employeeId || `STAFF-${Math.floor(1000 + Math.random() * 9000)}` // Auto-gen if empty
         });
 
         await staff.save();
+
+        // ✅ Log Audit
+        await logAudit({
+            storeId,
+            staffId: req.user.id,
+            action: 'STAFF_CREATED',
+            details: `New staff member added: ${name} (${staff.employeeId})`,
+            metadata: { staffId: staff._id, role: staff.role },
+            req
+        });
 
         res.status(201).json({
             msg: 'Staff member added successfully',

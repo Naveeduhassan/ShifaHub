@@ -22,6 +22,7 @@ import AdminDashboard from './pages/admin/AdminDashboard';
 import UserList from './pages/admin/UserList';
 import AnalyticsDashboard from './pages/admin/AnalyticsDashboard';
 import Sales from './pages/sales/Sales';
+import Returns from './pages/sales/Returns';
 import MedicineList from './pages/inventory/MedicineList';
 import StoreDashboard from './pages/dashboard/StoreDashboard';
 import Suppliers from './pages/suppliers/Suppliers';
@@ -39,6 +40,7 @@ import ExpenseList from './pages/expenses/ExpenseList';
 import CustomerLedger from './pages/ledger/CustomerLedger';
 import SupplierLedger from './pages/ledger/SupplierLedger';
 import CatalogImport from './pages/inventory/CatalogImport';
+import AuditLogs from './pages/reports/AuditLogs';
 
 // Routes
 import ProtectedRoute from './routes/ProtectedRoute';
@@ -111,6 +113,11 @@ function App() {
               <Sales />
             </PermissionRoute>
           } />
+          <Route path="returns" element={
+            <PermissionRoute required="manage_sales">
+              <Returns />
+            </PermissionRoute>
+          } />
           <Route path="suppliers" element={
             <PermissionRoute required="manage_suppliers">
               <Suppliers />
@@ -144,6 +151,11 @@ function App() {
           <Route path="reports" element={
             <PermissionRoute required="view_reports">
               <Reports />
+            </PermissionRoute>
+          } />
+          <Route path="audit" element={
+            <PermissionRoute required="view_reports">
+              <AuditLogs />
             </PermissionRoute>
           } />
           <Route path="notifications" element={<Notifications />} />

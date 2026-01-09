@@ -1,10 +1,12 @@
 // controllers/saleController.js
 import Sale from '../models/Sale.js';
 import Medicine from '../models/Medicine.js';
+import User from '../models/User.js';
 import Notification from '../models/Notification.js';
 import { createNotification } from '../services/notificationService.js';
 import Customer from '../models/Customer.js';
 import CustomerLedger from '../models/CustomerLedger.js';
+import { logAudit } from '../services/auditService.js';
 import mongoose from 'mongoose';
 import PDFDocument from 'pdfkit';
 import Store from '../models/Store.js';
@@ -130,6 +132,17 @@ export const createSale = async (req, res) => {
         const total = Math.max(0, subtotal - discount);
         const changeDue = Math.max(0, paidAmount - total);
 
+        // Fetch user to get employeeId
+        const user = await User.findById(userId);
+
+        // Professional Snapshot: "Name (ID)" or "Name (Role)"
+        let salesmanEmployeeId = user?.name || 'Unknown';
+        if (user?.employeeId) {
+            salesmanEmployeeId += ` (${user.employeeId})`;
+        } else if (user?.role) {
+            salesmanEmployeeId += ` (${user.role.toUpperCase()})`;
+        }
+
         const sale = new Sale({
             storeId,
             customerName: customerName || 'Guest',
@@ -147,6 +160,7 @@ export const createSale = async (req, res) => {
             isSynced: true,
             customerId: customerId || null,
             createdBy: userId,
+            salesmanEmployeeId, // ✅ Store employeeId
             invoiceNumber: `INV-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 100)}`,
             doctorName,
             patientDetails,
@@ -228,6 +242,7 @@ export const createSale = async (req, res) => {
                     customer.outstandingBalance = (customer.outstandingBalance || 0) + balanceChange;
                     customer.totalPurchases += total;
                     customer.paidAmount += Math.min(total, paidAmount);
+                    customer.discount = (customer.discount || 0) + (discount || 0); // ✅ Fix: Track discount
                     customer.lastPurchaseDate = new Date();
 
                     // Add to medicine history for the customer profile
@@ -242,6 +257,7 @@ export const createSale = async (req, res) => {
                     });
 
                     // Update customer type if they have debt
+                    // Update customer type if they have debt
                     if (customer.outstandingBalance > 0 && customer.customerType === 'Regular') {
                         customer.customerType = 'Credit';
                     }
@@ -253,7 +269,22 @@ export const createSale = async (req, res) => {
             }
         }
 
-        res.status(201).json({ msg: 'Sale processed', sale, saleId: sale._id, invoiceNumber: sale.invoiceNumber, total: sale.total });
+        // ✅ Log Audit
+        await logAudit({
+            storeId,
+            staffId: userId,
+            action: 'SALE_CREATED',
+            details: `Sale created: ${sale.invoiceNumber}. Total: PKR ${total}`,
+            metadata: { saleId: sale._id, invoiceNumber: sale.invoiceNumber, total },
+            req
+        });
+
+        res.status(201).json({
+            msg: 'Sale recorded successfully',
+            saleId: sale._id,
+            invoiceNumber: sale.invoiceNumber,
+            sale: sale // Return full object so frontend can read salesmanEmployeeId
+        });
 
     } catch (err) {
         console.error('Sale Error:', err.message);
@@ -264,15 +295,26 @@ export const createSale = async (req, res) => {
 // ✅ Get Sales
 export const getSales = async (req, res) => {
     try {
-        const { page = 1, limit = 20 } = req.query;
+        const { page = 1, limit = 20, search } = req.query;
         const storeId = req.user.storeId;
 
-        const sales = await Sale.find({ storeId })
+        const query = { storeId };
+
+        if (search) {
+            const searchRegex = new RegExp(search, 'i');
+            query.$or = [
+                { invoiceNumber: searchRegex },
+                { customerName: searchRegex },
+                { 'patientDetails.name': searchRegex } // Optional: if you have patient name separately
+            ];
+        }
+
+        const sales = await Sale.find(query)
             .sort({ createdAt: -1 })
             .skip((page - 1) * limit)
             .limit(limit);
 
-        const total = await Sale.countDocuments({ storeId });
+        const total = await Sale.countDocuments(query);
 
         res.json({
             sales,
@@ -297,131 +339,6 @@ export const getSaleById = async (req, res) => {
     }
 };
 
-// ✅ Generate PDF
-export const generateInvoicePDF = async (req, res) => {
-    try {
-        const [sale, store] = await Promise.all([
-            Sale.findById(req.params.id),
-            Store.findById(req.user.storeId)
-        ]);
-
-        if (!sale || sale.storeId.toString() !== req.user.storeId) {
-            return res.status(404).json({ msg: 'Sale not found' });
-        }
-
-        const doc = new PDFDocument({ margin: 50 });
-        const chunks = [];
-        doc.on('data', chunk => chunks.push(chunk));
-        doc.on('end', () => {
-            res.setHeader('Content-Type', 'application/pdf');
-            res.setHeader('Content-Disposition', `inline; filename=invoice-${sale._id}.pdf`);
-            res.send(Buffer.concat(chunks));
-        });
-
-        // Header
-        doc.fontSize(20).text('ShifaHub', { align: 'center' });
-        doc.fontSize(12).text(store?.name || 'Medical Store', { align: 'center' });
-        doc.text(`Phone: ${store?.phone || ''}`, { align: 'center' });
-        doc.moveDown(1);
-
-        // Invoice Info
-        const invoiceNumber = sale.invoiceNumber || `INV-${sale._id.toString().slice(-8).toUpperCase()}`;
-        doc.fontSize(16).text('INVOICE', { align: 'center' });
-        doc.fontSize(10).text(`Invoice: ${invoiceNumber}`, { align: 'right' });
-        doc.text(`Date: ${new Date(sale.createdAt).toLocaleDateString()}`, { align: 'right' });
-        doc.moveDown(1);
-
-        // Customer
-        // Customer & Professional Details
-        doc.text(`Customer: ${sale.customerName || 'Guest'}`);
-        if (sale.customerPhone) doc.text(`Phone: ${sale.customerPhone}`);
-
-        if (sale.doctorName || sale.patientDetails?.age || sale.paymentReference) {
-            doc.moveDown(0.5);
-            doc.font('Helvetica-Bold').text('Professional Details:');
-            doc.font('Helvetica');
-            if (sale.doctorName) doc.text(`Prescribed By: ${sale.doctorName}`);
-            if (sale.patientDetails?.age || sale.patientDetails?.gender) {
-                doc.text(`Patient: ${sale.patientDetails.age || 'N/A'} yrs / ${sale.patientDetails.gender || 'N/A'}`);
-            }
-            if (sale.paymentReference) doc.text(`Ref: ${sale.paymentReference}`);
-        }
-        doc.moveDown(1);
-
-        // Table
-        const yStart = doc.y;
-        doc.fontSize(10).text('Item', 50, yStart);
-        doc.text('Batch', 200, yStart);
-        doc.text('Qty', 300, yStart, { width: 50, align: 'center' });
-        doc.text('Price', 360, yStart, { width: 80, align: 'right' });
-        doc.text('Total', 470, yStart, { width: 80, align: 'right' });
-
-        doc.moveTo(50, yStart + 12).lineTo(550, yStart + 12).stroke();
-        let y = yStart + 25;
-
-        sale.items.forEach(item => {
-            doc.text(item.name, 50, y, { width: 140 });
-            doc.text(item.batchNumber, 200, y, { width: 90 });
-            doc.text(item.quantity.toString(), 300, y, { width: 50, align: 'center' });
-            doc.text(item.salePrice.toFixed(2), 360, y, { width: 80, align: 'right' });
-            doc.text(item.total.toFixed(2), 470, y, { width: 80, align: 'right' });
-            y += 20;
-        });
-
-        y += 10;
-        doc.moveTo(350, y).lineTo(550, y).stroke();
-        y += 15;
-        doc.text('Subtotal:', 360, y, { width: 100, align: 'right' });
-        doc.text(sale.subtotal.toFixed(2), 470, y, { width: 80, align: 'right' });
-        y += 20;
-        if (sale.discountAmount > 0) {
-            doc.text('Discount:', 360, y, { width: 100, align: 'right' });
-            if (sale.discountPercentage > 0) {
-                doc.text(`-${sale.discountPercentage.toFixed(2)}% (-${sale.discountAmount.toFixed(2)})`, 470, y, { width: 80, align: 'right' });
-            } else {
-                doc.text(`-${sale.discountAmount.toFixed(2)}`, 470, y, { width: 80, align: 'right' });
-            }
-            y += 20;
-        }
-        doc.text('Total:', 360, y, { width: 100, align: 'right' });
-        doc.text(sale.total.toFixed(2), 470, y, { width: 80, align: 'right' });
-        y += 20;
-        doc.text('Paid:', 360, y, { width: 100, align: 'right' });
-        doc.text(sale.paidAmount.toFixed(2), 470, y, { width: 80, align: 'right' });
-        if (sale.changeDue > 0) {
-            y += 20;
-            doc.text('Change:', 360, y, { width: 100, align: 'right' });
-            doc.text(sale.changeDue.toFixed(2), 470, y, { width: 80, align: 'right' });
-        }
-
-        y += 30;
-        doc.fontSize(12).text('Customer Information:', 50, y);
-        y += 15;
-        doc.text(`Name: ${sale.customerName || 'Guest'}`, 50, y);
-        if (sale.customerPhone) {
-            y += 15;
-            doc.text(`Phone: ${sale.customerPhone}`, 50, y);
-        }
-        if (sale.customerEmail) {
-            y += 15;
-            doc.text(`Email: ${sale.customerEmail}`, 50, y);
-        }
-
-        // Notes
-        if (sale.notes) {
-            y += 20;
-            doc.font('Helvetica-Oblique').text(`Notes: ${sale.notes}`, 50, y);
-            doc.font('Helvetica');
-        }
-
-        doc.text('Thank you!', 50, Math.min(750, y + 100), { width: 500, align: 'center' });
-        doc.end();
-    } catch (err) {
-        console.error('PDF Error:', err.message);
-        res.status(500).json({ msg: 'PDF generation failed' });
-    }
-};
-
 // ✅ Daily Report
 export const getDailySalesReport = async (req, res) => {
     try {
@@ -441,6 +358,317 @@ export const getDailySalesReport = async (req, res) => {
         });
     } catch (err) {
         res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ Cancel Sale (Void) - Restores Stock & Ledger
+export const cancelSale = async (req, res) => {
+    try {
+        const sale = await Sale.findById(req.params.id);
+        if (!sale) return res.status(404).json({ msg: 'Sale not found' });
+        if (sale.storeId.toString() !== req.user.storeId) return res.status(401).json({ msg: 'Not authorized' });
+
+        if (sale.paymentStatus === 'Cancelled') {
+            return res.status(400).json({ msg: 'Sale is already cancelled' });
+        }
+
+        // Restore Stock
+        for (const item of sale.items) {
+            const medicine = await Medicine.findById(item.medicineId);
+            if (medicine) {
+                // Restore Total Stock
+                medicine.totalStock += item.quantity; // Ensure total stock is updated
+
+                // Restore Batches
+                const batchIndex = medicine.batches.findIndex(b => b.batchNumber === item.batchNumber);
+                if (batchIndex > -1) {
+                    medicine.batches[batchIndex].quantity += item.quantity;
+                } else {
+                    // Re-create batch if it was deleted (unlikely but possible)
+                    medicine.batches.push({
+                        batchNumber: item.batchNumber,
+                        quantity: item.quantity,
+                        expiry: item.expiry || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+                        salePrice: item.salePrice,
+                        purchasePrice: item.purchasePrice || 0
+                    });
+                }
+
+                // Remove from Sales History (Optional: or keep it as "Cancelled")
+                // We'll tag it as cancelled or leave it. Usually better to leave it but mark sale cancelled.
+                // If we want to strictly reverse stats, we might strip it, but complex.
+                // Simplest: Just restore stock.
+
+                await medicine.save();
+            }
+        }
+
+        // Reverse Ledger if customer involved
+        if (sale.customerId) {
+            try {
+                const customer = await Customer.findById(sale.customerId);
+                if (customer) {
+                    // Revert stats safely
+                    customer.totalPurchases = Math.max(0, (customer.totalPurchases || 0) - sale.total); // Fixed: Use total, not subtotal
+                    customer.paidAmount = Math.max(0, (customer.paidAmount || 0) - sale.paidAmount);
+                    customer.discount = Math.max(0, (customer.discount || 0) - sale.discountAmount);
+
+                    // Revert Balance
+                    const originalBalanceChange = sale.total - sale.paidAmount;
+                    customer.outstandingBalance = Math.max(0, (customer.outstandingBalance || 0) - originalBalanceChange);
+
+                    await customer.save();
+
+                    // Add Ledger Entry for Void
+                    const ledgerEntry = new CustomerLedger({
+                        storeId: req.user.storeId,
+                        customerId: sale.customerId,
+                        saleId: sale._id,
+                        type: 'Return', // Or 'Void'
+                        description: `Voided Sale: ${sale.invoiceNumber}`,
+                        totalAmount: -sale.total,
+                        paidAmount: -sale.paidAmount,
+                        balance: -originalBalanceChange,
+                        runningBalance: customer.outstandingBalance,
+                        createdBy: req.user.id
+                    });
+                    await ledgerEntry.save();
+                }
+            } catch (err) {
+                console.error('Ledger Reversal Failed:', err);
+            }
+        }
+
+        // Mark Sale as Cancelled
+        sale.paymentStatus = 'Cancelled';
+        sale.items.forEach(i => i.condition = 'Cancelled'); // Helper flag if needed
+        await sale.save();
+
+        res.json({ msg: 'Sale cancelled, stock restored, and ledger reversed.' });
+    } catch (err) {
+        console.error('Cancel Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ Generate PDF
+export const generateInvoicePDF = async (req, res) => {
+    try {
+        const [sale, store] = await Promise.all([
+            Sale.findById(req.params.id),
+            Store.findById(req.user.storeId)
+        ]);
+
+        if (!sale || sale.storeId.toString() !== req.user.storeId) {
+            return res.status(404).json({ msg: 'Sale not found' });
+        }
+
+        const doc = new PDFDocument({ margin: 40, size: 'A4' });
+        const chunks = [];
+        doc.on('data', chunk => chunks.push(chunk));
+        doc.on('end', () => {
+            res.setHeader('Content-Type', 'application/pdf');
+            res.setHeader('Content-Disposition', `inline; filename=invoice-${sale._id}.pdf`);
+            res.send(Buffer.concat(chunks));
+        });
+
+        // --- HEADER ---
+        doc.fontSize(24).font('Helvetica-Bold').text(store?.name || 'Medical Store', { align: 'center' });
+        doc.fontSize(10).font('Helvetica').text(store?.address || 'Address Not Available', { align: 'center' });
+        doc.text(`Phone: ${store?.phone || ''}`, { align: 'center' });
+        doc.moveDown(0.5);
+
+        doc.moveTo(40, doc.y).lineTo(550, doc.y).strokeColor('#e2e8f0').stroke();
+        doc.moveDown(1);
+
+        // --- TITLE ---
+        if (sale.paymentStatus === 'Cancelled') {
+            doc.fontSize(18).font('Helvetica-Bold').fillColor('#ef4444').text('CANCELLED INVOICE', { align: 'center' });
+        } else {
+            doc.fontSize(18).font('Helvetica-Bold').fillColor('#0f172a').text('INVOICE', { align: 'center' });
+        }
+
+        doc.fillColor('#000000');
+        doc.moveDown(1);
+
+        // --- INFO COLUMNS (Left: Customer, Right: Invoice) ---
+        const yStart = doc.y;
+
+        // Left Column: Customer
+        doc.fontSize(10).font('Helvetica-Bold').text('Bill To:', 40, yStart);
+        doc.font('Helvetica').text(sale.customerName || 'Guest', 40, yStart + 15);
+        if (sale.customerPhone) doc.text(`Phone: ${sale.customerPhone}`, 40, yStart + 28);
+        if (sale.customerEmail) doc.text(`Email: ${sale.customerEmail}`, 40, yStart + 41);
+
+        // Professional Context (Doctor/Patient) - Grouped with Customer
+        let profY = yStart + 60;
+        if (sale.doctorName || sale.patientDetails?.age || sale.paymentReference) {
+            doc.font('Helvetica-Bold').text('Professional Details:', 40, profY);
+            doc.font('Helvetica');
+            profY += 15;
+            if (sale.doctorName) { doc.text(`Prescribed By: ${sale.doctorName}`, 40, profY); profY += 13; }
+            if (sale.patientDetails?.age || sale.patientDetails?.gender) {
+                doc.text(`Patient: ${sale.patientDetails.age || 'N/A'} yrs / ${sale.patientDetails.gender || 'N/A'}`, 40, profY);
+                profY += 13;
+            }
+            if (sale.paymentReference) { doc.text(`Ref: ${sale.paymentReference}`, 40, profY); }
+        }
+
+        // Right Column: Invoice Details
+        const rightColX = 350;
+        doc.font('Helvetica-Bold').text('Invoice Details:', rightColX, yStart);
+
+        doc.font('Helvetica').text('Invoice #:', rightColX, yStart + 15);
+        const invoiceNum = sale.invoiceNumber || `INV-${sale._id.toString().slice(-8).toUpperCase()}`;
+        doc.text(invoiceNum, rightColX + 70, yStart + 15);
+
+        doc.text('Date:', rightColX, yStart + 28);
+        doc.text(new Date(sale.createdAt).toLocaleDateString(), rightColX + 70, yStart + 28);
+
+        doc.text('Time:', rightColX, yStart + 41);
+        doc.text(new Date(sale.createdAt).toLocaleTimeString(), rightColX + 70, yStart + 41);
+
+        // --- Sold By (Enhanced) ---
+        doc.font('Helvetica-Bold').fillColor('#1e293b').text('Sold By:', rightColX, yStart + 54);
+        const soldBy = sale.salesmanEmployeeId || 'OWNER';
+        doc.font('Helvetica').text(soldBy, rightColX + 70, yStart + 54);
+        doc.fillColor('#000000');
+
+        doc.moveDown(5); // Ensure space after header section
+
+        // --- ITEMS TABLE ---
+        // Dynamically calculate start Y based on left column content if it's long
+        const tableTop = Math.max(doc.y + 20, profY + 30, 250);
+
+        // Table Header
+        doc.rect(40, tableTop, 515, 25).fill('#f1f5f9');
+        doc.fill('#0f172a').font('Helvetica-Bold').fontSize(9);
+        doc.text('Item Description', 50, tableTop + 8);
+        doc.text('Batch', 250, tableTop + 8);
+        doc.text('Qty', 320, tableTop + 8, { width: 50, align: 'center' });
+        doc.text('Price', 380, tableTop + 8, { width: 70, align: 'right' });
+        doc.text('Total', 470, tableTop + 8, { width: 70, align: 'right' });
+
+        let y = tableTop + 35;
+        doc.font('Helvetica').fontSize(9);
+
+        sale.items.forEach((item, i) => {
+            // Alternating row color
+            if (i % 2 !== 0) {
+                doc.rect(40, y - 5, 515, 20).fill('#f8fafc');
+                doc.fill('#000000');
+            }
+
+            doc.text(item.name, 50, y, { width: 190 });
+            doc.text(item.batchNumber || '-', 250, y);
+            doc.text((item.quantity || 0).toString(), 320, y, { width: 50, align: 'center' });
+            doc.text((item.salePrice || 0).toFixed(2), 380, y, { width: 70, align: 'right' });
+            doc.text((item.total || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
+            y += 20;
+        });
+
+        // --- FOOTER TOTALS ---
+        y += 10;
+        doc.moveTo(40, y).lineTo(555, y).strokeColor('#e2e8f0').stroke();
+        y += 15;
+
+        // Subtotal
+        doc.font('Helvetica').text('Subtotal:', 350, y, { width: 100, align: 'right' });
+        doc.text((sale.subtotal || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
+        y += 15;
+
+        // Discount
+        if (sale.discountAmount > 0) {
+            doc.fillColor('#ef4444');
+            const discLabel = sale.discountPercentage > 0
+                ? `Discount (${sale.discountPercentage}%):`
+                : 'Discount:';
+            doc.text(discLabel, 350, y, { width: 100, align: 'right' });
+            doc.text(`-${(sale.discountAmount || 0).toFixed(2)}`, 470, y, { width: 70, align: 'right' });
+            doc.fillColor('#000000');
+            y += 15;
+        }
+
+        // Tax
+        if (sale.taxAmount > 0) {
+            doc.text('Tax:', 350, y, { width: 100, align: 'right' });
+            doc.text((sale.taxAmount || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
+            y += 15;
+        }
+
+        // Net Total (Big Box)
+        y += 5;
+        doc.rect(340, y, 215, 30).fill('#f8fafc');
+        doc.fill('#0f172a');
+        doc.font('Helvetica-Bold').fontSize(12);
+        doc.text('Net Total:', 355, y + 8, { width: 100, align: 'right' });
+        doc.text((sale.total || 0).toFixed(2), 470, y + 8, { width: 70, align: 'right' });
+        doc.font('Helvetica').fontSize(10);
+        y += 40;
+
+        // Paid & Change
+        doc.text('Paid:', 350, y, { width: 100, align: 'right' });
+        doc.text((sale.paidAmount || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
+        y += 15;
+
+        if (sale.changeDue > 0) {
+            doc.text('Change Due:', 350, y, { width: 100, align: 'right' });
+            doc.text((sale.changeDue || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
+        }
+
+        // Returns Section in PDF (if any)
+        if (sale.returns && sale.returns.length > 0) {
+            y += 30;
+            doc.font('Helvetica-Bold').fillColor('#ef4444').text('Refunds / Returns', 40, y);
+            doc.fillColor('#000000').font('Helvetica').fontSize(9);
+            y += 15;
+
+            // Header
+            doc.text('Date', 40, y);
+            doc.text('Item', 120, y);
+            doc.text('Reason', 250, y);
+            doc.text('Amount', 450, y, { align: 'right' });
+            doc.moveTo(40, y + 12).lineTo(550, y + 12).stroke();
+            y += 15;
+
+            let totalRefunded = 0;
+            sale.returns.forEach(ret => {
+                ret.items.forEach(item => {
+                    doc.text(new Date(ret.date).toLocaleDateString(), 40, y);
+                    doc.text(item.name, 120, y, { width: 120 });
+                    doc.text(ret.reason, 250, y, { width: 150 });
+                    doc.text(item.refundAmount.toFixed(2), 450, y, { align: 'right' });
+                    y += 15;
+                });
+                totalRefunded += ret.totalRefund;
+            });
+            y += 5;
+            doc.font('Helvetica-Bold').text(`Total Refunded: ${totalRefunded.toFixed(2)}`, 40, y, { align: 'right', width: 440 });
+        }
+
+        // --- NOTES & FOOTER ---
+        if (sale.notes) {
+            y += 30;
+            doc.font('Helvetica-Oblique').fontSize(9).text(`Notes: ${sale.notes}`, 40, y);
+        }
+
+        doc.fontSize(10).font('Helvetica');
+        doc.text('Thank you for your business!', 40, 750, { align: 'center', width: 515 });
+
+        // Cancelled Stamp (Overlay)
+        if (sale.paymentStatus === 'Cancelled') {
+            doc.save();
+            doc.globalAlpha(0.3);
+            doc.fontSize(50).fillColor('red');
+            doc.rotate(-45, { origin: [300, 400] });
+            doc.text('CANCELLED', 150, 400, { align: 'center' });
+            doc.restore();
+        }
+
+        doc.end();
+    } catch (err) {
+        console.error('PDF Error:', err.message);
+        res.status(500).json({ msg: 'PDF generation failed' });
     }
 };
 

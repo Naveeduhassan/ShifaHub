@@ -28,6 +28,7 @@ import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
+import CustomerLedgerTable from '../../components/ledger/CustomerLedgerTable';
 
 const Customers = () => {
     const { t, i18n } = useTranslation();
@@ -860,22 +861,6 @@ const Customers = () => {
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-4">
-                                    <Link
-                                        to={`/dashboard/ledger/customer?id=${selectedCustomer?._id}`}
-                                        className="flex items-center gap-2 px-6 py-3.5 bg-shifa-blue text-white rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-shifa-blue-dark transition-all shadow-xl shadow-shifa-blue/10"
-                                    >
-                                        <FileBarChart className="w-4 h-4" />
-                                        {isRtl ? 'مکمل کھاتہ' : 'Full Ledger'}
-                                    </Link>
-                                    {(selectedCustomer?.outstandingBalance > 0 || customerHistory?.aggregates?.totalDue > 0) && (
-                                        <button
-                                            onClick={() => setIsPaymentModalOpen(true)}
-                                            className="px-6 py-3 bg-slate-900 text-white rounded-2xl font-black text-xs uppercase tracking-widest shadow-xl shadow-slate-900/10 hover:bg-slate-800 transition-all flex items-center gap-2"
-                                        >
-                                            <Banknote className="w-4 h-4" />
-                                            {isRtl ? 'ادائیگی ریکارڈ کریں' : 'Record Payment'}
-                                        </button>
-                                    )}
                                     <button onClick={() => setIsDetailModalOpen(false)} className="p-4 hover:bg-slate-50 rounded-3xl transition-all">
                                         <X className="w-8 h-8 text-slate-400" />
                                     </button>
@@ -887,7 +872,7 @@ const Customers = () => {
                                 {[
                                     { id: 'overview', label: isRtl ? 'پروفائل' : 'Patient Summary', icon: User },
                                     { id: 'medicines', label: (isRtl ? 'ادوایات کی تفصیل' : 'Medicine Log'), icon: Package },
-                                    { id: 'udhar', label: (isRtl ? 'ادھار' : 'Credit History'), icon: Banknote }
+                                    { id: 'ledger', label: (isRtl ? 'ادھار' : 'Financial Ledger'), icon: Banknote }
                                 ].map(tab => (
                                     <button
                                         key={tab.id}
@@ -996,24 +981,9 @@ const Customers = () => {
                                     </div>
                                 )}
 
-                                {detailTab === 'udhar' && (
-                                    <div className="bg-white rounded-[3rem] p-16 border border-slate-100 shadow-sm text-center space-y-8 h-[50vh] flex flex-col items-center justify-center">
-                                        <div className="w-24 h-24 bg-shifa-blue/10 rounded-[2.5rem] flex items-center justify-center text-shifa-blue">
-                                            <FileBarChart className="w-10 h-10" />
-                                        </div>
-                                        <div className="max-w-md">
-                                            <h3 className="text-3xl font-black text-slate-900 tracking-tight">Financial Ledger</h3>
-                                            <p className="text-slate-400 font-bold mt-3 leading-relaxed">
-                                                For a complete financial breakdown including debit/credit history, automated sales tracking, and printable statements, please visit the full ledger module.
-                                            </p>
-                                        </div>
-                                        <Link
-                                            to={`/dashboard/ledger/customer?id=${selectedCustomer?._id}`}
-                                            className="bg-slate-900 text-white px-10 py-5 rounded-3xl font-black uppercase tracking-widest shadow-xl shadow-slate-900/10 hover:bg-slate-800 transition-all flex items-center gap-3"
-                                        >
-                                            View Full Ledger Statement
-                                            <ExternalLink className="w-5 h-5 text-shifa-green" />
-                                        </Link>
+                                {detailTab === 'ledger' && (
+                                    <div className="bg-white rounded-[3rem] p-8 border border-slate-100 shadow-sm">
+                                        <CustomerLedgerTable customerId={selectedCustomer?._id} />
                                     </div>
                                 )}
                             </div>

@@ -27,6 +27,7 @@ import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
+import SupplierLedgerTable from '../../components/ledger/SupplierLedgerTable';
 
 const Suppliers = () => {
     const { t, i18n } = useTranslation();
@@ -49,10 +50,8 @@ const Suppliers = () => {
         notes: ''
     });
     const [errors, setErrors] = useState({});
-    const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
     const [isAddStockModalOpen, setIsAddStockModalOpen] = useState(false);
     const [stockData, setStockData] = useState({ medicines: [] });
-    const [paymentData, setPaymentData] = useState({ amount: '', paymentMethod: 'cash', reference: '', notes: '' });
     const isRtl = i18n.language === 'ur';
     const queryClient = useQueryClient();
 
@@ -116,16 +115,7 @@ const Suppliers = () => {
         onError: handleApiError
     });
 
-    const recordPaymentMutation = useMutation({
-        mutationFn: (paymentInfo) => api.post(`/supplier/${selectedSupplier._id}/payment`, paymentInfo),
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['suppliers'] });
-            queryClient.invalidateQueries({ queryKey: ['supplier-history', selectedSupplier._id] });
-            setIsPaymentModalOpen(false);
-            setPaymentData({ amount: '', paymentMethod: 'cash', reference: '', notes: '' });
-        },
-        onError: handleApiError
-    });
+
 
     const addStockMutation = useMutation({
         mutationFn: (stockInfo) => api.post(`/supplier/${selectedSupplier._id}/add-stock`, stockInfo),
@@ -561,13 +551,7 @@ const Suppliers = () => {
                                     </div>
                                 </div>
                                 <div className="flex items-center gap-4">
-                                    <Link
-                                        to={`/dashboard/ledger/supplier?id=${selectedSupplier?._id}`}
-                                        className="flex items-center gap-2 px-6 py-3.5 bg-slate-900 border border-slate-800 text-white rounded-2xl font-black text-xs uppercase tracking-widest hover:bg-slate-800 transition-all shadow-xl shadow-slate-900/10"
-                                    >
-                                        <FileBarChart className="w-4 h-4 text-shifa-green" />
-                                        {isRtl ? 'کھاتہ دیکھیں' : 'View Ledger'}
-                                    </Link>
+
                                     <button onClick={() => setIsDetailModalOpen(false)} className="p-4 hover:bg-slate-50 rounded-3xl transition-all border border-transparent hover:border-slate-100 shadow-sm">
                                         <X className="w-8 h-8 text-slate-400" />
                                     </button>
@@ -579,8 +563,8 @@ const Suppliers = () => {
                                 {[
                                     { id: 'overview', label: isRtl ? 'خلاصہ' : 'Business Insights', icon: Building2 },
                                     { id: 'medicines', label: (isRtl ? 'سپلائی کردہ دوائیں' : 'Supply Catalog'), icon: Package },
-                                    { id: 'payments', label: (isRtl ? 'ادائیگی کی تفصیلات' : 'Payment Tracking'), icon: Briefcase },
-                                    { id: 'history', label: (isRtl ? 'خریداری کا ریکارڈ' : 'Purchase History'), icon: History }
+                                    { id: 'medicines', label: (isRtl ? 'سپلائی کردہ دوائیں' : 'Supply Catalog'), icon: Package },
+                                    { id: 'ledger', label: (isRtl ? 'کھاتہ' : 'Financial Ledger'), icon: Banknote }
                                 ].map(tab => (
                                     <button
                                         key={tab.id}
@@ -820,134 +804,9 @@ const Suppliers = () => {
                                     </div>
                                 )}
 
-                                {detailTab === 'payments' && (
-                                    <div className="space-y-8">
-                                        {/* Payment Summary Cards */}
-                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                            <div className="bg-white p-6 rounded-4xl border border-slate-100 shadow-sm">
-                                                <p className="text-slate-400 font-bold text-xs uppercase tracking-widest mb-2">Total Payable</p>
-                                                <h3 className="text-3xl font-black text-slate-900">PKR {supplierHistory?.aggregates?.totalPayable?.toLocaleString() || 0}</h3>
-                                            </div>
-                                            <div className="bg-emerald-50 p-6 rounded-4xl border border-emerald-100">
-                                                <p className="text-emerald-600/60 font-bold text-xs uppercase tracking-widest mb-2">Total Paid</p>
-                                                <h3 className="text-3xl font-black text-emerald-900">PKR {supplierHistory?.aggregates?.paidAmount?.toLocaleString() || 0}</h3>
-                                            </div>
-                                            <div className="bg-rose-50 p-6 rounded-4xl border border-rose-100">
-                                                <p className="text-rose-600/60 font-bold text-xs uppercase tracking-widest mb-2">Remaining</p>
-                                                <h3 className="text-3xl font-black text-rose-900">PKR {supplierHistory?.aggregates?.remaining?.toLocaleString() || 0}</h3>
-                                            </div>
-                                        </div>
-
-                                        {/* Payment History Table */}
-                                        <div className="bg-white rounded-[2.5rem] border border-slate-100 overflow-hidden shadow-sm">
-                                            <div className="p-8 border-b border-slate-100 flex items-center justify-between">
-                                                <h3 className="text-2xl font-black text-slate-900">Payment History</h3>
-                                                <button
-                                                    onClick={() => setIsPaymentModalOpen(true)}
-                                                    className="bg-shifa-blue text-white font-black px-6 py-3 rounded-2xl flex items-center gap-2 hover:bg-blue-700 transition-all shadow-lg shadow-blue-500/20"
-                                                >
-                                                    <Plus className="w-4 h-4" />
-                                                    Record Payment
-                                                </button>
-                                            </div>
-                                            <table className="w-full text-left">
-                                                <thead>
-                                                    <tr className="bg-slate-50/50">
-                                                        <th className="px-8 py-5 text-[10px] font-black text-slate-400 border-b border-slate-100 uppercase tracking-widest">Date</th>
-                                                        <th className="px-8 py-5 text-[10px] font-black text-slate-400 border-b border-slate-100 uppercase tracking-widest text-center">Amount</th>
-                                                        <th className="px-8 py-5 text-[10px] font-black text-slate-400 border-b border-slate-100 uppercase tracking-widest text-center">Method</th>
-                                                        <th className="px-8 py-5 text-[10px] font-black text-slate-400 border-b border-slate-100 uppercase tracking-widest text-right">Reference</th>
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y divide-slate-50">
-                                                    {isLoadingHistory ? (
-                                                        <tr><td colSpan="4" className="p-20 text-center animate-pulse text-slate-300 font-bold">Loading Payments...</td></tr>
-                                                    ) : supplierHistory?.paymentHistory?.length === 0 ? (
-                                                        <tr>
-                                                            <td colSpan="4" className="p-20 text-center">
-                                                                <div className="flex flex-col items-center gap-4">
-                                                                    <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center text-slate-300">
-                                                                        <Briefcase className="w-8 h-8" />
-                                                                    </div>
-                                                                    <p className="text-slate-400 font-bold">No payments recorded yet. Payments are automatically tracked from purchases.</p>
-                                                                </div>
-                                                            </td>
-                                                        </tr>
-                                                    ) : (
-                                                        supplierHistory?.paymentHistory?.slice().reverse().map((payment, index) => (
-                                                            <tr key={payment._id || index} className="hover:bg-slate-50/50 transition-colors">
-                                                                <td className="px-8 py-6 font-bold text-slate-700">
-                                                                    {new Date(payment.paymentDate).toLocaleDateString()}
-                                                                    <span className="text-xs text-slate-400 ml-2">{new Date(payment.paymentDate).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                                                                </td>
-                                                                <td className="px-8 py-6 text-center font-black text-emerald-600 text-lg">
-                                                                    PKR {payment.amount?.toLocaleString()}
-                                                                </td>
-                                                                <td className="px-8 py-6 text-center">
-                                                                    <span className="px-3 py-1 bg-blue-50 text-blue-700 rounded-full text-xs font-black uppercase">
-                                                                        {payment.paymentMethod?.replace('_', ' ') || 'Cash'}
-                                                                    </span>
-                                                                </td>
-                                                                <td className="px-8 py-6 text-right text-sm text-slate-500 font-medium">
-                                                                    {payment.reference || payment.notes || 'N/A'}
-                                                                </td>
-                                                            </tr>
-                                                        ))
-                                                    )}
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    </div>
-                                )}
-
-                                {detailTab === 'history' && (
-                                    <div className="bg-white rounded-[2.5rem] border border-slate-100 overflow-hidden shadow-sm">
-                                        <table className="w-full text-left">
-                                            <thead>
-                                                <tr className="bg-slate-50/50">
-                                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 border-b border-slate-100 uppercase tracking-widest">Transaction Ref</th>
-                                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 border-b border-slate-100 uppercase tracking-widest text-center">Items</th>
-                                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 border-b border-slate-100 uppercase tracking-widest text-center">Total Volume</th>
-                                                    <th className="px-8 py-5 text-[10px] font-black text-slate-400 border-b border-slate-100 uppercase tracking-widest text-right">Entry Date</th>
-                                                </tr>
-                                            </thead>
-                                            <tbody className="divide-y divide-slate-50">
-                                                {isLoadingHistory ? (
-                                                    <tr><td colSpan="4" className="p-20 text-center animate-pulse text-slate-300 font-bold">Retrieving Archive...</td></tr>
-                                                ) : supplierHistory?.purchases?.length === 0 ? (
-                                                    <tr>
-                                                        <td colSpan="4" className="p-20 text-center">
-                                                            <div className="flex flex-col items-center gap-4">
-                                                                <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center text-slate-300">
-                                                                    <History className="w-8 h-8" />
-                                                                </div>
-                                                                <p className="text-slate-400 font-bold">{isRtl ? 'کوئی ٹرانزیکشن نہیں ملا۔ اس سپلائر سے خریداری ریکارڈ کریں تاکہ ہسٹری یہاں نظر آ سکے۔' : 'No transactions recorded yet. Purchase history is generated here once you log a supplier deal.'}</p>
-                                                            </div>
-                                                        </td>
-                                                    </tr>
-                                                ) : (
-                                                    supplierHistory?.purchases?.map(p => (
-                                                        <tr key={p._id} className="hover:bg-slate-50/50 transition-colors">
-                                                            <td className="px-8 py-6 font-black text-slate-900 group">
-                                                                <div className="flex items-center gap-2">
-                                                                    {p.invoiceNumber || p._id.substring(0, 8).toUpperCase()}
-                                                                    <ExternalLink className="w-3 h-3 text-slate-300 opacity-0 group-hover:opacity-100 transition-opacity" />
-                                                                </div>
-                                                            </td>
-                                                            <td className="px-8 py-6 text-center text-xs font-bold text-slate-500">
-                                                                {p.items?.length || 0} Products
-                                                            </td>
-                                                            <td className="px-8 py-6 text-center font-black text-slate-800">
-                                                                PKR {p.totalAmount?.toLocaleString()}
-                                                            </td>
-                                                            <td className="px-8 py-6 text-right text-xs font-medium text-slate-400">
-                                                                {new Date(p.purchaseDate).toLocaleDateString()}
-                                                            </td>
-                                                        </tr>
-                                                    ))
-                                                )}
-                                            </tbody>
-                                        </table>
+                                {detailTab === 'ledger' && (
+                                    <div className="bg-white rounded-[2.5rem] p-8 border border-slate-100 shadow-sm">
+                                        <SupplierLedgerTable supplierId={selectedSupplier?._id} />
                                     </div>
                                 )}
                             </div>

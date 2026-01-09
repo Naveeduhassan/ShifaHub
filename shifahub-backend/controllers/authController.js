@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { sendEmail, getTemplate } from '../services/emailService.js';
 import crypto from 'crypto';
+import { logAudit } from '../services/auditService.js';
 
 // ✅ CRITICAL FIX: Validate role during registration
 export const register = async (req, res) => {

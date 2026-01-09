@@ -16,7 +16,9 @@ import {
     CreditCard,
     DollarSign,
     FileBarChart,
-    Briefcase
+    Briefcase,
+    RotateCcw,
+    ShieldAlert
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -59,6 +61,7 @@ const Sidebar = ({ isAdmin }) => {
             items: [
                 { path: '/dashboard/medicines', icon: Pill, label: 'medicines', permission: 'manage_medicines' },
                 { path: '/dashboard/sales', icon: ShoppingCart, label: 'sales', permission: 'manage_sales' },
+                { path: '/dashboard/returns', icon: RotateCcw, label: 'returns', permission: 'manage_sales' }, // ✅ Added Returns
             ].filter(hasPermission)
         },
         {
@@ -80,6 +83,7 @@ const Sidebar = ({ isAdmin }) => {
             title: 'Management',
             items: [
                 { path: '/dashboard/reports', icon: BarChart3, label: 'reports', permission: 'view_reports' },
+                { path: '/dashboard/audit', icon: ShieldAlert, label: 'auditLogs', permission: 'view_reports' }, // ✅ Added Audit
                 { path: '/dashboard/staff', icon: Users, label: 'staff', permission: 'manage_staff' },
                 { path: '/dashboard/subscription', icon: CreditCard, label: 'subscription', roles: ['owner'] }, // Only owner manages subscription
             ].filter(hasPermission)

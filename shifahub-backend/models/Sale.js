@@ -36,7 +36,7 @@ const SaleSchema = new mongoose.Schema({
   total: { type: Number, required: true },
   paidAmount: { type: Number, required: true },
   changeDue: { type: Number, default: 0 },
-  paymentStatus: { type: String, enum: ['Paid', 'Partially Paid', 'Unpaid', 'Refunded', 'Partially Returned', 'Credit'], default: 'Paid' },
+  paymentStatus: { type: String, enum: ['Paid', 'Partially Paid', 'Unpaid', 'Refunded', 'Partially Returned', 'Credit', 'Cancelled'], default: 'Paid' },
   paymentMethod: { type: String, enum: ['cash', 'card', 'online'], default: 'cash' },
   paymentReference: { type: String }, // New: Cheque/Transaction ID
 
@@ -53,6 +53,7 @@ const SaleSchema = new mongoose.Schema({
     date: { type: Date, default: Date.now },
     reason: String,
     totalAmount: Number,
+    returnedByEmployeeId: String, // Store Staff ID who processed the return
     items: [{
       medicineId: { type: mongoose.Schema.Types.ObjectId, ref: 'Medicine' },
       batchNumber: String,
@@ -69,6 +70,7 @@ const SaleSchema = new mongoose.Schema({
     ref: 'User',
     required: true,
   },
+  salesmanEmployeeId: { type: String }, // Snapshot of Staff ID (e.g. S-001)
   createdAt: { type: Date, default: Date.now },
 });
 

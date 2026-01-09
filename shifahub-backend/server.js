@@ -96,7 +96,12 @@ app.use('/api/store', storeRoutes);
 app.use('/api/medicine', medicineRoutes);
 app.use('/api/supplier', supplierRoutes);
 app.use('/api/customer', customerRoutes);
+import returnRoutes from './routes/return.js';
+
+// ... (existing codes)
+
 app.use('/api/sale', saleRoutes);
+app.use('/api/return', returnRoutes); // ✅ Register Return Routes
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/staff', staffRoutes);
 app.use('/api/report', reportRoutes);
@@ -104,7 +109,11 @@ app.use('/api/subscription', subscriptionRoutes);
 app.use('/api/payment', paymentRoutes);
 app.use('/api/analytics', analyticsRoutes);
 app.use('/api/expenses', expenseRoutes);
+import auditRoutes from './routes/audit.js';
+
+// ... 
 app.use('/api/ledger', ledgerRoutes);
+app.use('/api/audit', auditRoutes); // ✅ Register Audit Routes
 
 // ✅ Serve Static Uploads
 import path from 'path';

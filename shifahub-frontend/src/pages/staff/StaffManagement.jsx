@@ -28,6 +28,7 @@ const StaffManagement = () => {
         name: '',
         email: '',
         password: '',
+        employeeId: '',
         permissions: ['view_dashboard', 'manage_sales']
     });
     const [errors, setErrors] = useState({});
@@ -100,6 +101,7 @@ const StaffManagement = () => {
             name: '',
             email: '',
             password: '',
+            employeeId: '',
             permissions: ['view_dashboard', 'manage_sales']
         });
         setEditingStaff(null);
@@ -141,6 +143,7 @@ const StaffManagement = () => {
             name: staffMember.name,
             email: staffMember.email,
             password: '', // Leave empty for no change
+            employeeId: staffMember.employeeId || '',
             permissions: staffMember.permissions || ['view_dashboard', 'manage_sales']
         });
         setIsModalOpen(true);
@@ -148,7 +151,7 @@ const StaffManagement = () => {
 
     const handleDelete = (staffMember) => {
         if (window.confirm(
-            isRtl 
+            isRtl
                 ? `کیا آپ واقعی "${staffMember.name}" کو ہٹانا چاہتے ہیں؟`
                 : `Are you sure you want to remove "${staffMember.name}"?`
         )) {
@@ -260,7 +263,14 @@ const StaffManagement = () => {
                         </div>
                         <div>
                             <h3 className="text-xl font-black text-slate-900 leading-none">{staffMember.name}</h3>
-                            <p className="text-xs text-shifa-blue font-bold mt-2 uppercase tracking-widest">{isRtl ? 'اسٹاف ممبر' : 'Staff Member'}</p>
+                            <div className="flex gap-2 mt-2">
+                                <p className="text-xs text-shifa-blue font-bold uppercase tracking-widest">{isRtl ? 'اسٹاف ممبر' : 'Staff Member'}</p>
+                                {staffMember.employeeId && (
+                                    <span className="text-[10px] bg-slate-100 px-1.5 py-0.5 rounded text-slate-500 font-mono">
+                                        ID: {staffMember.employeeId}
+                                    </span>
+                                )}
+                            </div>
                         </div>
                     </div>
 
@@ -345,6 +355,14 @@ const StaffManagement = () => {
                                         error={errors.name}
                                     />
                                     <Input
+                                        label={isRtl ? 'ملازم شناخت' : 'Employee ID (Optional)'}
+                                        id="employeeId"
+                                        name="employeeId"
+                                        value={formData.employeeId}
+                                        onChange={(e) => setFormData({ ...formData, employeeId: e.target.value })}
+                                        placeholder="e.g. EMP-001"
+                                    />
+                                    <Input
                                         label={isRtl ? 'ای میل' : 'Email'}
                                         id="email"
                                         name="email"
@@ -362,9 +380,8 @@ const StaffManagement = () => {
                                             type="password"
                                             value={formData.password}
                                             onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                                            className={`w-full px-5 py-3.5 bg-slate-50 border ${
-                                                errors.password ? 'border-red-500' : 'border-slate-100'
-                                            } rounded-2xl focus:bg-white focus:border-shifa-blue/30 focus:outline-none transition-all font-medium`}
+                                            className={`w-full px-5 py-3.5 bg-slate-50 border ${errors.password ? 'border-red-500' : 'border-slate-100'
+                                                } rounded-2xl focus:bg-white focus:border-shifa-blue/30 focus:outline-none transition-all font-medium`}
                                         />
                                         {errors.password && <p className="text-red-500 text-sm mt-1">{errors.password}</p>}
                                         {!editingStaff && (
@@ -383,11 +400,10 @@ const StaffManagement = () => {
                                         {allPermissions.map(perm => (
                                             <label
                                                 key={perm.key}
-                                                className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer transition-all ${
-                                                    formData.permissions.includes(perm.key)
-                                                        ? 'border-shifa-blue bg-shifa-blue/5'
-                                                        : 'border-slate-100 hover:border-slate-200'
-                                                }`}
+                                                className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer transition-all ${formData.permissions.includes(perm.key)
+                                                    ? 'border-shifa-blue bg-shifa-blue/5'
+                                                    : 'border-slate-100 hover:border-slate-200'
+                                                    }`}
                                             >
                                                 <input
                                                     type="checkbox"

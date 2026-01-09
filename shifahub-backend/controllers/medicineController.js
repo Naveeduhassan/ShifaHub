@@ -3,6 +3,7 @@ import Supplier from '../models/Supplier.js';
 import GlobalCompany from '../models/GlobalCompany.js';
 import GlobalMedicine from '../models/GlobalMedicine.js';
 import { body, validationResult } from 'express-validator';
+import { logAudit } from '../services/auditService.js';
 import mongoose from 'mongoose';
 
 export const validateMedicine = [
@@ -543,6 +544,16 @@ export const updateMedicine = async (req, res) => {
             medicine.batches.push(batchToAdd);
             medicine.totalStock += parseInt(quantity, 10);
             medicine.currentSalePrice = parseFloat(salePrice);
+
+            // ✅ Log Audit
+            await logAudit({
+                storeId,
+                staffId: req.user.id,
+                action: 'STOCK_UPDATED',
+                details: `New batch ${finalBatchNumber} added for ${medicine.name}. Price: PKR ${salePrice}`,
+                metadata: { medicineId: medicine._id, batchNumber: finalBatchNumber, quantity, salePrice },
+                req
+            });
         }
 
         await medicine.save();

@@ -1,5 +1,5 @@
 import express from 'express';
-import { createSale, getSales, getSaleById, generateInvoicePDF, getDailySalesReport, syncOfflineSales, returnSale, deleteSale } from '../controllers/saleController.js';
+import { createSale, getSales, getSaleById, generateInvoicePDF, getDailySalesReport, syncOfflineSales, returnSale, deleteSale, cancelSale } from '../controllers/saleController.js';
 import { protect } from '../middleware/auth.js';
 import checkPermission from '../middleware/checkPermission.js';
 import tenant from '../middleware/tenant.js';
@@ -19,8 +19,9 @@ router.route('/:id')
   .get(checkPermission('manage_sales'), getSaleById)
   .delete(checkPermission('delete_records'), deleteSale);
 
-router.post('/:id/return', checkPermission('manage_sales'), returnSale);
 
-router.get('/:id/invoice', checkPermission('manage_sales'), generateInvoicePDF);
+router.post('/:id/cancel', checkPermission('manage_sales'), cancelSale);
+
+router.get('/:id/pdf', checkPermission('manage_sales'), generateInvoicePDF);
 
 export default router;
