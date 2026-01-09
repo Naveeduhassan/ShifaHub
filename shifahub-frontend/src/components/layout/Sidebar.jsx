@@ -18,7 +18,8 @@ import {
     FileBarChart,
     Briefcase,
     RotateCcw,
-    ShieldAlert
+    ShieldAlert,
+    Globe
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -53,6 +54,7 @@ const Sidebar = ({ isAdmin }) => {
                 { path: '/admin/users', icon: Users, label: 'users' },
                 { path: '/admin/subscriptions', icon: CreditCard, label: 'subscriptions' },
                 { path: '/admin/payments', icon: DollarSign, label: 'payments' },
+                { path: '/admin/catalog', icon: Globe, label: 'globalCatalog' },
             ]
         }
     ] : [

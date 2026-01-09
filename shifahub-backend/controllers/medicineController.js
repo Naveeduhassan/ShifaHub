@@ -141,6 +141,17 @@ export const addMedicine = async (req, res) => {
         });
 
         await medicine.save();
+
+        // ✅ Log Audit
+        await logAudit({
+            storeId,
+            staffId: req.user.id,
+            action: 'PRICE_UPDATED', // Or MEDICINE_CREATED, but PRICE_UPDATED is in frontend dropdown
+            details: `New medicine added: ${name}`,
+            metadata: { medicineId: medicine._id, name },
+            req
+        });
+
         res.status(201).json({ msg: 'Medicine added', medicine });
     } catch (err) {
         console.error('Add Medicine Error:', err.message);
@@ -219,6 +230,16 @@ export const addBatch = async (req, res) => {
 
         medicine.batches.push(newBatch);
         await medicine.save(); // Pre-save hook updates totalStock
+
+        // ✅ Log Audit
+        await logAudit({
+            storeId,
+            staffId: req.user.id,
+            action: 'PRICE_UPDATED',
+            details: `New batch ${finalBatchNumber} added for ${medicine.name}`,
+            metadata: { medicineId: medicine._id, batchNumber: finalBatchNumber, quantity },
+            req
+        });
 
         res.json({ msg: 'Batch added successfully', medicine });
     } catch (err) {
@@ -549,7 +570,7 @@ export const updateMedicine = async (req, res) => {
             await logAudit({
                 storeId,
                 staffId: req.user.id,
-                action: 'STOCK_UPDATED',
+                action: 'PRICE_UPDATED',
                 details: `New batch ${finalBatchNumber} added for ${medicine.name}. Price: PKR ${salePrice}`,
                 metadata: { medicineId: medicine._id, batchNumber: finalBatchNumber, quantity, salePrice },
                 req

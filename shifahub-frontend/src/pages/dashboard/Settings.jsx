@@ -14,10 +14,12 @@ import {
     Key,
     Calendar,
     User,
-    Lock
+    Lock,
+    Database
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
+import BackupRestore from '../../components/settings/BackupRestore';
 
 const Settings = () => {
     const { t, i18n } = useTranslation();
@@ -152,6 +154,16 @@ const Settings = () => {
                         >
                             <Shield className="w-5 h-5" />
                             {isRtl ? 'سیکورٹی' : 'Security'}
+                        </button>
+                        <button
+                            onClick={() => setActiveTab('backups')}
+                            className={`w-full flex items-center gap-3 p-4 rounded-2xl font-bold transition-all ${activeTab === 'backups'
+                                ? 'bg-shifa-blue text-white font-black'
+                                : 'text-slate-500 hover:bg-slate-50'
+                                }`}
+                        >
+                            <Database className="w-5 h-5" />
+                            {isRtl ? 'بیک اپ اور بحالی' : 'Backup & Restore'}
                         </button>
                     </div>
                 </div>
@@ -384,6 +396,12 @@ const Settings = () => {
                                     </motion.button>
                                 </div>
                             </form>
+                        </div>
+                    )}
+
+                    {activeTab === 'backups' && (
+                        <div className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40">
+                            <BackupRestore isRtl={isRtl} />
                         </div>
                     )}
                 </div>

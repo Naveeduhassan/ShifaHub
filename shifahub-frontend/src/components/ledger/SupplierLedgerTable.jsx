@@ -12,8 +12,10 @@ import {
     Truck
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { format } from 'date-fns';
+import { format, isValid } from 'date-fns';
 import api from '../../utils/axios';
+import jsPDF from 'jspdf';
+import 'jspdf-autotable';
 
 const SupplierLedgerTable = ({ supplierId }) => {
     const queryClient = useQueryClient();
@@ -42,10 +44,15 @@ const SupplierLedgerTable = ({ supplierId }) => {
     // Record Payment Mutation
     const paymentMutation = useMutation({
         mutationFn: (data) => api.post('/ledger/supplier/payment', { ...data, supplierId }),
-        onSuccess: () => {
+        onSuccess: (response) => {
             queryClient.invalidateQueries({ queryKey: ['supplierLedger', supplierId] });
             queryClient.invalidateQueries({ queryKey: ['suppliers'] });
             setShowPaymentModal(false);
+
+            if (window.confirm('Payment recorded! Do you want to print the receipt?')) {
+                handlePrintReceipt(response.data.ledgerEntry);
+            }
+
             setPaymentData({
                 amount: '',
                 paymentMethod: 'cash',
@@ -58,6 +65,65 @@ const SupplierLedgerTable = ({ supplierId }) => {
             alert(error.response?.data?.msg || 'Failed to record payment');
         }
     });
+
+    const handlePrintReceipt = (receipt) => {
+        const doc = new jsPDF({
+            unit: 'mm',
+            format: [80, 150]
+        });
+
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(14);
+        doc.text('SHIFAHUB', 40, 10, { align: 'center' });
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.text('Pharmacy Supply Management', 40, 14, { align: 'center' });
+        doc.line(5, 16, 75, 16);
+
+        doc.setFont('helvetica', 'bold');
+        doc.text('SUPPLIER PAYMENT ADVICE', 5, 22);
+        doc.setFont('helvetica', 'normal');
+        doc.text(`Date: ${format(new Date(receipt.date), 'MMM dd, yyyy hh:mm a')}`, 5, 26);
+        doc.text(`RID: ${receipt._id.toString().slice(-6).toUpperCase()}`, 5, 30);
+
+        doc.line(5, 34, 75, 34);
+        doc.text(`Supplier:`, 5, 38);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`${ledgerData?.supplier?.name || 'Authorized Supplier'}`, 5, 42);
+
+        doc.setFillColor(245, 245, 245);
+        doc.rect(5, 46, 70, 20, 'F');
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'normal');
+        doc.text('Amount Paid:', 10, 53);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`PKR ${receipt.paidAmount.toLocaleString()}`, 70, 53, { align: 'right' });
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.text('Method:', 10, 60);
+        doc.text(`${receipt.paymentMethod.toUpperCase()}`, 70, 60, { align: 'right' });
+
+        doc.line(5, 70, 75, 70);
+        doc.text('Current Outstanding:', 5, 75);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`PKR ${receipt.runningBalance.toLocaleString()}`, 70, 75, { align: 'right' });
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        doc.text('Processed By:', 5, 85);
+        doc.text(`${receipt.createdBy?.name || 'Manager'} (${receipt.createdBy?.employeeId || 'SYS'})`, 5, 89);
+        doc.text('Paid To:', 5, 93);
+        doc.text(`${receipt.paidTo || 'N/A'}`, 25, 93);
+
+        doc.setFontSize(7);
+        doc.setFont('helvetica', 'italic');
+        doc.text('Computer Generated Payment Advice', 40, 105, { align: 'center' });
+
+        doc.autoPrint();
+        window.open(doc.output('bloburl'), '_blank');
+    };
 
     if (!supplierId) return null;
 
@@ -111,7 +177,9 @@ const SupplierLedgerTable = ({ supplierId }) => {
                                 ledgerData?.history?.map((entry) => (
                                     <tr key={entry._id} className="hover:bg-slate-50/50 transition-colors">
                                         <td className="px-8 py-5">
-                                            <p className="text-xs font-black text-slate-900">{format(new Date(entry.date), 'MMM dd, yyyy')}</p>
+                                            <p className="text-xs font-black text-slate-900">
+                                                {isValid(new Date(entry.date)) ? format(new Date(entry.date), 'MMM dd, yyyy') : 'N/A'}
+                                            </p>
                                         </td>
                                         <td className="px-6 py-5 text-xs font-bold text-slate-700">
                                             {entry.description}
@@ -131,8 +199,17 @@ const SupplierLedgerTable = ({ supplierId }) => {
                                         <td className="px-6 py-5 text-right font-black text-xs text-indigo-600">
                                             {entry.type === 'Purchase' ? `PKR ${entry.totalAmount.toLocaleString()}` : '-'}
                                         </td>
-                                        <td className="px-8 py-5 text-right font-black text-sm text-slate-900">
-                                            PKR {entry.runningBalance?.toLocaleString()}
+                                        <td className="px-8 py-5 text-right font-black text-sm text-slate-900 flex items-center justify-end gap-2">
+                                            <span>PKR {entry.runningBalance?.toLocaleString()}</span>
+                                            {entry.type === 'Payment' && (
+                                                <button
+                                                    onClick={() => handlePrintReceipt(entry)}
+                                                    className="p-2 text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 rounded-lg transition-all"
+                                                    title="Print Receipt"
+                                                >
+                                                    <Printer className="w-3.5 h-3.5" />
+                                                </button>
+                                            )}
                                         </td>
                                     </tr>
                                 ))

@@ -141,21 +141,38 @@ export const getDailySalesReport = async (req, res) => {
 
         const totalSales = sales.reduce((sum, sale) => sum + (sale.total || 0), 0);
         const totalDiscount = sales.reduce((sum, sale) => sum + (sale.discountAmount || 0), 0);
+        const totalTax = sales.reduce((sum, sale) => sum + (sale.taxAmount || 0), 0);
         const totalTransactions = sales.length;
 
+        // Fetch Expenses for the period
+        const expenses = await Expense.aggregate([
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    date: { $gte: start, $lte: end }
+                }
+            },
+            { $group: { _id: null, total: { $sum: '$amount' } } }
+        ]);
+        const totalExpenses = expenses[0]?.total || 0;
+
         // Calculate total profit
-        let totalProfit = 0;
         const totalCOGS = sales.reduce((sum, sale) => {
             return sum + sale.items.reduce((itemSum, item) => itemSum + ((item.purchasePrice || 0) * item.quantity), 0);
         }, 0);
 
-        totalProfit = totalSales - totalCOGS;
+        const grossProfit = totalSales - totalCOGS;
+        const netProfit = (totalSales - totalTax) - totalCOGS - totalExpenses;
 
         res.json({
             period: { start, end },
             summary: {
                 totalSales,
-                totalProfit,
+                totalTax,
+                totalExpenses,
+                totalCOGS,
+                grossProfit: parseFloat(grossProfit.toFixed(2)),
+                netProfit: parseFloat(netProfit.toFixed(2)),
                 totalTransactions,
                 totalDiscount
             },

@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Expense from '../models/Expense.js';
 
 // Get Expenses
@@ -23,7 +24,12 @@ export const getExpenses = async (req, res) => {
 
         // Calculate total stats for the filter
         const stats = await Expense.aggregate([
-            { $match: query },
+            {
+                $match: {
+                    ...query,
+                    storeId: new mongoose.Types.ObjectId(storeId)
+                }
+            },
             { $group: { _id: null, totalAmount: { $sum: '$amount' } } }
         ]);
 

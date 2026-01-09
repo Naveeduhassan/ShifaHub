@@ -15,7 +15,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 
 const InventoryReports = () => {
     const { t } = useTranslation();
@@ -71,50 +71,101 @@ const InventoryReports = () => {
         if (!data?.report) return;
 
         const doc = new jsPDF();
+        const primaryColor = [13, 110, 253]; // Shifa Blue
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const title = `Inventory Report - ${reportType.toUpperCase()}`;
 
-        // Helper to add title
-        doc.setFontSize(18);
-        doc.text(`Inventory Report - ${reportType.toUpperCase()}`, 14, 22);
+        // 1. Premium Header Bar
+        doc.setFillColor(...primaryColor);
+        doc.rect(0, 0, pageWidth, 40, 'F');
 
-        doc.setFontSize(11);
-        doc.text(`Date Range: ${startDate} to ${endDate}`, 14, 30);
-        doc.text(`Generated on: ${new Date().toLocaleDateString()}`, 14, 36);
+        doc.setTextColor(255, 255, 255);
+        doc.setFontSize(22);
+        doc.setFont('helvetica', 'bold');
+        doc.text('SHIFAHUB INVENTORY SOLUTIONS', 14, 25);
 
-        const tableColumn = ["Name/Info", "Purchase Price", "Quantity", "Total Cost", "Expiry"];
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'normal');
+        doc.text(title, 14, 32);
+
+        // 2. Info Block
+        doc.setTextColor(40);
+        doc.setFontSize(10);
+        doc.setFont('helvetica', 'normal');
+        doc.text(`Generated On: ${new Date().toLocaleString()}`, 14, 50);
+        doc.text(`Date Range: ${startDate} to ${endDate}`, 14, 55);
+        doc.text(`Grouped By: ${reportType.charAt(0).toUpperCase() + reportType.slice(1)}`, 14, 60);
+
+        // 3. Dynamic Summary Card
+        const totalValuation = data.report.reduce((acc, g) => acc + g.totalCost, 0);
+        const totalItems = data.report.reduce((acc, g) => acc + g.totalQuantity, 0);
+
+        doc.setFillColor(248, 250, 252); // Slate-50
+        doc.roundedRect(pageWidth - 85, 45, 70, 20, 3, 3, 'F');
+        doc.setTextColor(100);
+        doc.setFontSize(8);
+        doc.text('TOTAL INVENTORY VALUATION', pageWidth - 80, 52);
+        doc.setTextColor(...primaryColor);
+        doc.setFontSize(12);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`PKR ${totalValuation.toLocaleString()}`, pageWidth - 80, 60);
+
+        // 4. Data Table
+        const tableColumn = ["Medicine / Details", "Batch #", "Qty", "Cost (PKR)", "Expiry"];
         const tableRows = [];
 
         data.report.forEach(group => {
-            // Group Header Row
-            const groupName = group._id || 'General';
-            // For each item in the group
+            // Group Header
+            tableRows.push([
+                { content: group._id?.toUpperCase() || 'GENERAL', colSpan: 5, styles: { fillColor: [241, 245, 249], fontStyle: 'bold', textColor: [51, 65, 85] } }
+            ]);
+
             group.items.forEach(item => {
-                const batch = item.batch || item; // Handle both structures
+                const batch = item.batch || item;
                 const rowData = [
                     reportType === 'medicine' ?
-                        (batch.batchNumber ? `Batch: ${batch.batchNumber}` : 'Batch')
+                        (group.genericName || '-')
                         :
                         `${item.medicine}${item.genericName ? ` (${item.genericName})` : ''}`,
-                    batch.purchasePrice || 0,
-                    batch.quantity || 0,
-                    (batch.quantity * batch.purchasePrice).toFixed(2),
+                    batch.batchNumber || '-',
+                    batch.quantity.toString(),
+                    (batch.quantity * batch.purchasePrice).toLocaleString(),
                     batch.expiry ? new Date(batch.expiry).toLocaleDateString() : 'N/A'
                 ];
                 tableRows.push(rowData);
             });
-            // Add Summary Row for Group
-            tableRows.push(['', '', `Total: ${group.totalQuantity}`, `Total: ${group.totalCost.toFixed(2)}`, '']);
+
+            // Group Summary Row
+            tableRows.push([
+                { content: `Group Total`, colSpan: 2, styles: { halign: 'right', fontStyle: 'bold' } },
+                { content: group.totalQuantity.toString(), styles: { fontStyle: 'bold' } },
+                { content: group.totalCost.toLocaleString(), styles: { fontStyle: 'bold' } },
+                { content: '', colSpan: 1 }
+            ]);
         });
 
-        doc.autoTable({
+        autoTable(doc, {
             head: [tableColumn],
             body: tableRows,
-            startY: 40,
+            startY: 70,
             theme: 'grid',
-            styles: { fontSize: 8 },
-            headStyles: { fillColor: [66, 133, 244] } // Shifa Blue-ish
+            styles: { fontSize: 8, cellPadding: 3 },
+            headStyles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' },
+            alternateRowStyles: { fillColor: [252, 252, 252] },
+            margin: { left: 14, right: 14 }
         });
 
-        doc.save(`inventory_report_${reportType}_${startDate}.pdf`);
+        // 5. Professional Footer
+        const pageCount = doc.internal.getNumberOfPages();
+        for (let i = 1; i <= pageCount; i++) {
+            doc.setPage(i);
+            doc.setFontSize(8);
+            doc.setTextColor(150);
+            doc.text(`Powered by ShifaHub ERP | Professional Inventory Audit`, 14, 285);
+            doc.text(`Page ${i} of ${pageCount}`, pageWidth - 30, 285);
+        }
+
+        doc.save(`ShifaHub_Inventory_${reportType}_${new Date().toISOString().split('T')[0]}.pdf`);
     };
 
 

@@ -8,6 +8,7 @@ import connectDB from './config/db.js';
 import rateLimit from 'express-rate-limit';
 import { startSubscriptionCron } from './cron/subscriptionCheck.js';
 import { startAnalyticsCron } from './cron/analyticsAlerts.js';
+import { startBackupCron } from './cron/backup.js';
 
 // Load environment variables
 dotenv.config();
@@ -28,6 +29,7 @@ import paymentRoutes from './routes/payment.js';
 import analyticsRoutes from './routes/analytics.js';
 import expenseRoutes from './routes/expense.js';
 import ledgerRoutes from './routes/ledger.js';
+import backupRoutes from './routes/backup.js';
 
 // Initialize Express app
 const app = express();
@@ -84,6 +86,7 @@ connectDB();
 // Start cron jobs
 startSubscriptionCron();
 startAnalyticsCron();
+startBackupCron();
 
 // Import and start alerts cron (make sure alerts.js exports a `start` function)
 import { start as startAlertsCron } from './cron/alerts.js';
@@ -114,6 +117,7 @@ import auditRoutes from './routes/audit.js';
 // ... 
 app.use('/api/ledger', ledgerRoutes);
 app.use('/api/audit', auditRoutes); // ✅ Register Audit Routes
+app.use('/api/backups', backupRoutes); // ✅ Register Backup Routes
 
 // ✅ Serve Static Uploads
 import path from 'path';

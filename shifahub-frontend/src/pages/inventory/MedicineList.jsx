@@ -33,7 +33,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import api from '../../utils/axios';
 import jsPDF from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 
 const MedicineList = () => {
     const { t, i18n } = useTranslation();
@@ -114,7 +114,7 @@ const MedicineList = () => {
         queryKey: ['globalCompanies'],
         queryFn: async () => {
             const res = await api.get('/super-admin/catalog/companies');
-            return res.data.companies || [];
+            return res.data || [];
         }
     });
 
@@ -202,43 +202,55 @@ const MedicineList = () => {
 
     // Print Reorder List
     const handlePrintReorder = () => {
-        const doc = new jsPDF();
-        doc.setFontSize(18);
-        doc.text('Low Stock Reorder List', 14, 22);
-        doc.setFontSize(11);
-        doc.text(`Generated: ${new Date().toLocaleDateString()}`, 14, 30);
+        try {
+            if (!data?.medicines || data.medicines.length === 0) {
+                alert('No low stock items found to print.');
+                return;
+            }
 
-        const tableColumn = ["Medicine", "Manufacturer", "Stock", "Min Level", "Supplier"];
-        const tableRows = [];
+            const doc = new jsPDF();
+            doc.setFontSize(20);
+            doc.setTextColor(15, 23, 42); // slate-900
+            doc.text('Low Stock Reorder List', 14, 22);
 
-        // Filter currently visible medicines (which should be filtered by lowStock already if button is clicked)
-        // Or we can manually filter data.medicines if needed. 
-        // Assuming the user clicked this when 'Low Stock' filter is active, displayed meds are what we want.
-        // For robustness, let's filter specifically for low stock from the current page/dataset if possible.
-        // But better: Just print what's on screen or use the 'lowStock' count logic?
-        // Let's print visible medicines for now.
+            doc.setFontSize(10);
+            doc.setTextColor(100, 116, 139); // slate-500
+            doc.text(`Generated on: ${new Date().toLocaleString()}`, 14, 30);
+            doc.text(`Total Items: ${data.medicines.length}`, 14, 35);
 
-        data?.medicines.forEach(med => {
-            if (med.totalStock <= med.minStock) {
-                // Find supplier from latest batch?
-                const lastSupplier = med.batches?.[med.batches.length - 1]?.supplierName || 'Unknown';
+            const tableColumn = ["Medicine", "Manufacturer", "Current Stock", "Min Level", "Last Supplier"];
+            const tableRows = [];
+
+            data.medicines.forEach(med => {
+                // Determine supplier from latest batch if possible
+                const lastBatch = med.batches && med.batches.length > 0 ? med.batches[med.batches.length - 1] : null;
+                const supplierName = lastBatch?.supplierName || med.manufacturer || 'Direct Import';
+
                 tableRows.push([
                     med.name,
                     med.manufacturer || '-',
-                    med.totalStock,
+                    { content: `${med.totalStock} units`, styles: { fontStyle: 'bold', textColor: [185, 28, 28] } }, // red-700
                     med.minStock,
-                    lastSupplier
+                    supplierName
                 ]);
-            }
-        });
+            });
 
-        doc.autoTable({
-            head: [tableColumn],
-            body: tableRows,
-            startY: 35,
-        });
+            autoTable(doc, {
+                head: [tableColumn],
+                body: tableRows,
+                startY: 40,
+                theme: 'grid',
+                headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
+                alternateRowStyles: { fillColor: [248, 250, 252] }, // slate-50
+                margin: { top: 40 },
+                styles: { fontSize: 9, cellPadding: 4 }
+            });
 
-        doc.save('reorder_list.pdf');
+            doc.save(`Reorder_List_${new Date().toISOString().split('T')[0]}.pdf`);
+        } catch (error) {
+            console.error('PDF Generation Error:', error);
+            alert('Failed to generate PDF. Check console for details.');
+        }
     };
 
     // Helper: Calculate Margin
@@ -871,41 +883,68 @@ const MedicineList = () => {
                             </div>
 
                             <div className="p-8 space-y-6">
-                                <div className="space-y-2">
-                                    <label className="text-sm font-bold text-slate-700 ml-1">Global Company</label>
-                                    <select
-                                        value={selectedCompanyId}
-                                        onChange={(e) => setSelectedCompanyId(e.target.value)}
-                                        className="w-full px-5 py-3.5 bg-slate-50 border border-slate-100 rounded-2xl focus:outline-none focus:border-purple-500 transition-all font-medium"
-                                    >
-                                        <option value="">Select a company...</option>
-                                        {globalCompanies.map(company => (
-                                            <option key={company._id} value={company._id}>
-                                                {company.name} ({company.code})
-                                            </option>
-                                        ))}
-                                    </select>
+                                <div className="space-y-4">
+                                    <div className="space-y-2">
+                                        <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Pharmaceutical Company</label>
+                                        <select
+                                            value={selectedCompanyId}
+                                            onChange={(e) => setSelectedCompanyId(e.target.value)}
+                                            className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-purple-500/20 transition-all font-bold text-slate-700 appearance-none cursor-pointer"
+                                        >
+                                            <option value="">Select a company...</option>
+                                            {globalCompanies.map(company => (
+                                                <option key={company._id} value={company._id}>
+                                                    {company.name} ({company.code})
+                                                </option>
+                                            ))}
+                                        </select>
+                                    </div>
+
+                                    {selectedCompanyId && (
+                                        <motion.div
+                                            initial={{ opacity: 0, y: 10 }}
+                                            animate={{ opacity: 1, y: 0 }}
+                                            className="bg-purple-50 p-5 rounded-2xl border border-purple-100/50 flex items-center justify-between"
+                                        >
+                                            <div className="flex items-center gap-4">
+                                                <div className="w-12 h-12 bg-white rounded-xl flex items-center justify-center text-purple-600 shadow-sm">
+                                                    <Pill className="w-6 h-6" />
+                                                </div>
+                                                <div>
+                                                    <p className="text-[10px] font-black text-purple-400 uppercase tracking-widest">Available in Catalog</p>
+                                                    <p className="text-lg font-black text-purple-700">
+                                                        {globalCompanies.find(c => c._id === selectedCompanyId)?.medicineCount || 0} Medicines
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <div className="bg-purple-600 text-white text-[10px] px-3 py-1 rounded-full font-black uppercase tracking-tighter">
+                                                Ready
+                                            </div>
+                                        </motion.div>
+                                    )}
                                 </div>
 
                                 <div className="flex gap-4 pt-4">
                                     <button
                                         type="button"
                                         onClick={() => setIsImportModalOpen(false)}
-                                        className="flex-1 py-4 border border-slate-100 text-slate-500 rounded-2xl font-bold hover:bg-slate-50 transition-all uppercase text-xs tracking-widest"
+                                        className="flex-1 py-4 border border-slate-100 text-slate-400 rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-slate-50 transition-all"
                                     >
                                         Cancel
                                     </button>
                                     <button
                                         onClick={() => selectedCompanyId && importCompanyMutation.mutate(selectedCompanyId)}
                                         disabled={!selectedCompanyId || importCompanyMutation.isPending}
-                                        className="flex-1 py-4 bg-purple-600 text-white rounded-2xl font-bold hover:bg-purple-700 transition-all shadow-lg shadow-purple-200 uppercase text-xs tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                                        className="flex-1 py-4 bg-slate-900 text-white rounded-2xl font-black uppercase text-xs tracking-widest hover:bg-slate-800 transition-all shadow-xl shadow-slate-900/10 flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                                     >
                                         {importCompanyMutation.isPending ? (
                                             <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                                         ) : (
-                                            <Download className="w-4 h-4" />
+                                            <>
+                                                <Download className="w-4 h-4" />
+                                                Start Import
+                                            </>
                                         )}
-                                        Import All
                                     </button>
                                 </div>
                             </div>

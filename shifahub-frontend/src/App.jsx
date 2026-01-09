@@ -41,6 +41,7 @@ import CustomerLedger from './pages/ledger/CustomerLedger';
 import SupplierLedger from './pages/ledger/SupplierLedger';
 import CatalogImport from './pages/inventory/CatalogImport';
 import AuditLogs from './pages/reports/AuditLogs';
+import GlobalCatalog from './pages/admin/GlobalCatalog';
 
 // Routes
 import ProtectedRoute from './routes/ProtectedRoute';
@@ -85,6 +86,7 @@ function App() {
           <Route path="users" element={<UserList />} />
           <Route path="subscriptions" element={<AdminSubscriptions />} />
           <Route path="payments" element={<AdminPayments />} />
+          <Route path="catalog" element={<GlobalCatalog />} />
           <Route path="profile" element={<AdminProfile />} />
         </Route>
 

@@ -1,5 +1,6 @@
 // src/pages/dashboard/StoreDashboard.jsx
 import React from 'react';
+import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
@@ -32,11 +33,21 @@ const StoreDashboard = () => {
         }
     });
 
+    const [activeTab, setActiveTab] = useState('sales');
+
     const { data: recentSales, isLoading: salesLoading } = useQuery({
         queryKey: ['recent-sales'],
         queryFn: async () => {
             const res = await api.get('/sale', { params: { limit: 5 } });
             return res.data.sales;
+        }
+    });
+
+    const { data: recentExpenses, isLoading: expensesLoading } = useQuery({
+        queryKey: ['recent-expenses'],
+        queryFn: async () => {
+            const res = await api.get('/expenses', { params: { limit: 5 } });
+            return res.data.expenses;
         }
     });
 
@@ -48,13 +59,69 @@ const StoreDashboard = () => {
         }
     });
 
+    const isLoss = stats?.netProfit < 0;
+
     const statCards = [
-        { label: t('todaySales'), value: `PKR ${stats?.todaySales?.toLocaleString() || 0}`, icon: TrendingUp, delta: stats?.todayCount + ' sales', positive: true, color: 'text-shifa-blue', bg: 'bg-blue-50', path: '/dashboard/sales' },
-        { label: t('monthlySales'), value: `PKR ${stats?.monthlySales?.toLocaleString() || 0}`, icon: ShoppingCart, delta: 'Total items', positive: true, color: 'text-shifa-green', bg: 'bg-green-50', path: '/dashboard/sales' },
-        { label: t('expenses', 'Monthly Exp.'), value: `PKR ${stats?.monthlyExpenses?.toLocaleString() || 0}`, icon: Briefcase, delta: 'Operating', positive: false, color: 'text-rose-500', bg: 'bg-rose-50', path: '/dashboard/expenses' },
-        { label: t('netProfit', 'Net Profit'), value: `PKR ${stats?.netProfit?.toLocaleString() || 0}`, icon: DollarSign, delta: 'Revenue - COGS', positive: true, color: 'text-emerald-600', bg: 'bg-emerald-50', path: '/dashboard/reports' },
-        { label: t('lowStock'), value: stats?.lowStockCount || 0, icon: Package, delta: 'Check soon', positive: false, color: 'text-red-500', bg: 'bg-red-50', path: '/dashboard/medicines' },
-        { label: t('expiringSoon'), value: stats?.expiringCount || 0, icon: AlertTriangle, delta: `${stats?.alertDays || 30} days`, positive: false, color: 'text-amber-500', bg: 'bg-amber-50', path: '/dashboard/medicines' }
+        {
+            label: t('dailyRevenue', "Today's Revenue"),
+            value: `PKR ${stats?.todaySales?.toLocaleString() || 0}`,
+            icon: TrendingUp,
+            delta: (stats?.todayCount || 0) + ' ' + t('sales'),
+            positive: true,
+            color: 'text-shifa-blue',
+            bg: 'bg-blue-50',
+            path: '/dashboard/sales'
+        },
+        {
+            label: t('monthlyRevenue', "Monthly Revenue"),
+            value: `PKR ${stats?.monthlySales?.toLocaleString() || 0}`,
+            icon: ShoppingCart,
+            delta: `Gross: PKR ${stats?.grossProfit?.toLocaleString() || 0}`,
+            positive: true,
+            color: 'text-shifa-green',
+            bg: 'bg-green-50',
+            path: '/dashboard/sales'
+        },
+        {
+            label: t('monthlyExpenses', "Monthly Expenses"),
+            value: `PKR ${stats?.monthlyExpenses?.toLocaleString() || 0}`,
+            icon: Briefcase,
+            delta: `Today: PKR ${stats?.todayExpenses?.toLocaleString() || 0}`,
+            positive: false,
+            color: 'text-rose-500',
+            bg: 'bg-rose-50',
+            path: '/dashboard/expenses'
+        },
+        {
+            label: isLoss ? t('netLoss', "Net Loss") : t('netProfit', "Net Profit"),
+            value: `PKR ${Math.abs(stats?.netProfit || 0).toLocaleString()}`,
+            icon: DollarSign,
+            delta: 'Rev - COGS - Exp',
+            positive: !isLoss,
+            color: isLoss ? 'text-rose-600' : 'text-emerald-600',
+            bg: isLoss ? 'bg-rose-50' : 'bg-emerald-50',
+            path: '/dashboard/reports'
+        },
+        {
+            label: t('lowStock'),
+            value: stats?.lowStockCount || 0,
+            icon: Package,
+            delta: 'Check soon',
+            positive: false,
+            color: 'text-amber-600',
+            bg: 'bg-amber-50',
+            path: '/dashboard/medicines'
+        },
+        {
+            label: t('expiringSoon'),
+            value: stats?.expiringCount || 0,
+            icon: AlertTriangle,
+            delta: `${stats?.alertDays || 30} days`,
+            positive: false,
+            color: 'text-rose-500',
+            bg: 'bg-rose-50',
+            path: '/dashboard/medicines'
+        }
     ];
 
     return (
@@ -148,49 +215,92 @@ const StoreDashboard = () => {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 {/* Recent Activity */}
                 <div className="lg:col-span-2 bg-white rounded-[2.5rem] border border-slate-100 shadow-xl shadow-slate-200/40 p-8">
-                    <div className="flex items-center justify-between mb-8">
-                        <div>
-                            <h3 className="text-2xl font-black text-slate-800 tracking-tight">{t('recentSales')}</h3>
-                            <p className="text-slate-400 text-sm font-bold">{t('realTimeLog')}</p>
+                    <div className="flex items-center justify-between mb-8 overflow-x-auto">
+                        <div className="flex items-center gap-6">
+                            <button
+                                onClick={() => setActiveTab('sales')}
+                                className={`text-2xl font-black tracking-tight transition-all pb-1 border-b-4 ${activeTab === 'sales' ? 'text-slate-800 border-shifa-blue' : 'text-slate-300 border-transparent hover:text-slate-400'}`}
+                            >
+                                {t('recentSales')}
+                            </button>
+                            <button
+                                onClick={() => setActiveTab('expenses')}
+                                className={`text-2xl font-black tracking-tight transition-all pb-1 border-b-4 ${activeTab === 'expenses' ? 'text-slate-800 border-rose-500' : 'text-slate-300 border-transparent hover:text-slate-400'}`}
+                            >
+                                {t('recentExpenses', 'Recent Expenses')}
+                            </button>
                         </div>
                         <button
-                            onClick={() => navigate('/dashboard/sales', { state: { tab: 'history' } })}
-                            className="text-shifa-blue font-black text-sm uppercase tracking-widest hover:underline"
+                            onClick={() => navigate(activeTab === 'sales' ? '/dashboard/sales' : '/dashboard/expenses')}
+                            className="text-shifa-blue font-black text-sm uppercase tracking-widest hover:underline whitespace-nowrap"
                         >
                             {t('viewAll')}
                         </button>
                     </div>
 
                     <div className="space-y-4">
-                        {salesLoading ? (
-                            <div className="space-y-3">
-                                {[1, 2, 3, 4, 5].map(i => <div key={i} className="h-16 bg-slate-50 animate-pulse rounded-2xl" />)}
-                            </div>
-                        ) : recentSales?.length > 0 ? (
-                            recentSales.map((sale) => (
-                                <div key={sale._id} className="flex items-center justify-between p-4 rounded-3xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100 group">
-                                    <div className="flex items-center gap-4">
-                                        <div className="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center group-hover:bg-white transition-colors">
-                                            <Users className="text-slate-400 w-6 h-6" />
-                                        </div>
-                                        <div className={isRtl ? 'text-right' : 'text-left'}>
-                                            <p className="font-black text-slate-800">{sale.customerName || 'Guest'} #{sale._id.slice(-4).toUpperCase()}</p>
-                                            <p className="text-xs text-slate-400 font-bold">{new Date(sale.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {sale.items?.length || 0} {t('item')}{sale.items?.length > 1 ? 's' : ''}</p>
-                                        </div>
-                                    </div>
-                                    <div className={isRtl ? 'text-left' : 'text-right'}>
-                                        <p className="font-black text-slate-900">PKR {sale.total?.toLocaleString() || 0}</p>
-                                        <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${sale.paymentStatus === 'Paid' ? 'bg-green-50 text-shifa-green' : 'bg-amber-50 text-amber-500'}`}>
-                                            {sale.paymentStatus === 'Paid' ? t('completed') : sale.paymentStatus}
-                                        </span>
-                                    </div>
+                        {activeTab === 'sales' ? (
+                            salesLoading ? (
+                                <div className="space-y-3">
+                                    {[1, 2, 3, 4, 5].map(i => <div key={i} className="h-16 bg-slate-50 animate-pulse rounded-2xl" />)}
                                 </div>
-                            ))
+                            ) : recentSales?.length > 0 ? (
+                                recentSales.map((sale) => (
+                                    <div key={sale._id} className="flex items-center justify-between p-4 rounded-3xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100 group">
+                                        <div className="flex items-center gap-4">
+                                            <div className="w-12 h-12 bg-slate-100 rounded-2xl flex items-center justify-center group-hover:bg-white transition-colors">
+                                                <Users className="text-slate-400 w-6 h-6" />
+                                            </div>
+                                            <div className={isRtl ? 'text-right' : 'text-left'}>
+                                                <p className="font-black text-slate-800">{sale.customerName || 'Guest'} #{sale._id.slice(-4).toUpperCase()}</p>
+                                                <p className="text-xs text-slate-400 font-bold">{new Date(sale.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • {sale.items?.length || 0} {t('item')}{sale.items?.length > 1 ? 's' : ''}</p>
+                                            </div>
+                                        </div>
+                                        <div className={isRtl ? 'text-left' : 'text-right'}>
+                                            <p className="font-black text-slate-900">PKR {sale.total?.toLocaleString() || 0}</p>
+                                            <span className={`text-[10px] font-black uppercase px-2 py-0.5 rounded-full ${sale.paymentStatus === 'Paid' ? 'bg-green-50 text-shifa-green' : 'bg-amber-50 text-amber-500'}`}>
+                                                {sale.paymentStatus === 'Paid' ? t('completed') : sale.paymentStatus}
+                                            </span>
+                                        </div>
+                                    </div>
+                                ))
+                            ) : (
+                                <div className="text-center py-10">
+                                    <ShoppingCart className="w-12 h-12 text-slate-200 mx-auto mb-3" />
+                                    <p className="text-slate-400 font-bold">{t('noData')}</p>
+                                </div>
+                            )
                         ) : (
-                            <div className="text-center py-10">
-                                <ShoppingCart className="w-12 h-12 text-slate-200 mx-auto mb-3" />
-                                <p className="text-slate-400 font-bold">{t('noData')}</p>
-                            </div>
+                            expensesLoading ? (
+                                <div className="space-y-3">
+                                    {[1, 2, 3, 4, 5].map(i => <div key={i} className="h-16 bg-slate-50 animate-pulse rounded-2xl" />)}
+                                </div>
+                            ) : recentExpenses?.length > 0 ? (
+                                recentExpenses.map((exp) => (
+                                    <div key={exp._id} className="flex items-center justify-between p-4 rounded-3xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100 group">
+                                        <div className="flex items-center gap-4">
+                                            <div className="w-12 h-12 bg-rose-50 rounded-2xl flex items-center justify-center group-hover:bg-white transition-colors">
+                                                <Briefcase className="text-rose-400 w-6 h-6" />
+                                            </div>
+                                            <div className={isRtl ? 'text-right' : 'text-left'}>
+                                                <p className="font-black text-slate-800">{exp.title}</p>
+                                                <p className="text-xs text-slate-400 font-bold">{new Date(exp.date).toLocaleDateString()} • {exp.category}</p>
+                                            </div>
+                                        </div>
+                                        <div className={isRtl ? 'text-left' : 'text-right'}>
+                                            <p className="font-black text-slate-900">PKR {exp.amount?.toLocaleString() || 0}</p>
+                                            <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                                                {t('expense', 'Expense')}
+                                            </span>
+                                        </div>
+                                    </div>
+                                ))
+                            ) : (
+                                <div className="text-center py-10">
+                                    <Briefcase className="w-12 h-12 text-slate-200 mx-auto mb-3" />
+                                    <p className="text-slate-400 font-bold">{t('noData')}</p>
+                                </div>
+                            )
                         )}
                     </div>
                 </div>

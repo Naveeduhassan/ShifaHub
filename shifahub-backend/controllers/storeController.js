@@ -16,15 +16,46 @@ export const getStoreStats = async (req, res) => {
         // 1. Total Sales Today
         const dailySales = await Sale.aggregate([
             { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: today } } },
-            { $group: { _id: null, total: { $sum: '$total' }, count: { $sum: 1 } } }
+            {
+                $group: {
+                    _id: null,
+                    total: { $sum: '$total' },
+                    count: { $sum: 1 },
+                    tax: { $sum: '$taxAmount' }
+                }
+            }
         ]);
 
-        // 2. Monthly Sales
+        const todayRevenue = dailySales.length > 0 ? dailySales[0].total : 0;
+        const todayTax = dailySales.length > 0 ? dailySales[0].tax : 0;
+
+        // Today's Expenses
+        const todayExp = await Expense.aggregate([
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    date: { $gte: today }
+                }
+            },
+            { $group: { _id: null, total: { $sum: '$amount' } } }
+        ]);
+        const todayExpenses = todayExp.length > 0 ? todayExp[0].total : 0;
+
+        // 2. Monthly Sales & Revenue
         const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
         const monthlySales = await Sale.aggregate([
             { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: startOfMonth } } },
-            { $group: { _id: null, total: { $sum: '$total' } } }
+            {
+                $group: {
+                    _id: null,
+                    total: { $sum: '$total' },
+                    totalTax: { $sum: '$taxAmount' }
+                }
+            }
         ]);
+
+        const monthlyRevenue = monthlySales.length > 0 ? monthlySales[0].total : 0;
+        const monthlyTax = monthlySales.length > 0 ? monthlySales[0].totalTax : 0;
 
         // Calculate COGS and Net Profit components
         const monthlySalesData = await Sale.find({
@@ -36,25 +67,33 @@ export const getStoreStats = async (req, res) => {
         let totalCOGS = 0;
         monthlySalesData.forEach(sale => {
             sale.items.forEach(item => {
-                // If purchasePrice was saved, use it. Otherwise approximate from current batch (risky but fallback)
-                // For now, assume 0 if missing to avoid breaking calculation, or maybe 70% of sale? 
-                // Let's rely on purchasePrice being there for new sales.
                 totalCOGS += (item.purchasePrice || 0) * item.quantity;
             });
         });
 
         // Calculate Monthly Expenses
         const expenses = await Expense.aggregate([
-            { $match: { storeId: new mongoose.Types.ObjectId(storeId), date: { $gte: startOfMonth } } },
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    date: { $gte: startOfMonth }
+                }
+            },
             { $group: { _id: null, total: { $sum: '$amount' } } }
         ]);
         const monthlyExpenses = expenses.length > 0 ? expenses[0].total : 0;
 
-        const monthlyRevenue = monthlySales.length > 0 ? monthlySales[0].total : 0;
-        const netProfit = monthlyRevenue - totalCOGS - monthlyExpenses;
+        // Gross Profit = Total Revenue - COGS
+        const grossProfit = monthlyRevenue - totalCOGS;
+        // Net Profit = (Total Revenue - Tax Collected) - COGS - Monthly Expenses
+        const netProfit = (monthlyRevenue - monthlyTax) - totalCOGS - monthlyExpenses;
 
         // 3. Low Stock Count
-        const lowStockCount = await Medicine.countDocuments({ storeId, stock: { $lt: 5 } });
+        const lowStockCount = await Medicine.countDocuments({
+            storeId,
+            deleted: { $ne: true },
+            $expr: { $lt: ["$totalStock", "$minStock"] }
+        });
 
         // 4. Expiring Soon Count (within alertDays)
         const store = await Store.findById(storeId);
@@ -76,26 +115,26 @@ export const getStoreStats = async (req, res) => {
                     type: 'warning',
                     message: `Your subscription expires in ${daysToExpiry} day${daysToExpiry !== 1 ? 's' : ''}. Renew now to avoid interruption.`,
                     daysLeft: daysToExpiry,
-                    link: '/subscription'
+                    link: '/dashboard/subscription'
                 };
             } else if (daysToExpiry < 0) {
                 subscriptionAlert = {
                     type: 'danger',
                     message: 'Your subscription has expired!',
                     daysLeft: daysToExpiry,
-                    link: '/subscription'
+                    link: '/dashboard/subscription'
                 };
             }
         }
 
         res.json({
-            todaySales: dailySales.length > 0 ? dailySales[0].total : 0,
-            todayCount: dailySales.length > 0 ? dailySales[0].count : 0,
-            todaySales: dailySales.length > 0 ? dailySales[0].total : 0,
+            todaySales: todayRevenue,
+            todayExpenses,
             todayCount: dailySales.length > 0 ? dailySales[0].count : 0,
             monthlySales: monthlyRevenue,
             monthlyExpenses,
-            netProfit,
+            grossProfit,
+            netProfit: parseFloat(netProfit.toFixed(2)),
             lowStockCount,
             expiringCount,
             alertDays: store.alertDays,

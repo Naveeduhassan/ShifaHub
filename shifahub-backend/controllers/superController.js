@@ -331,9 +331,26 @@ export const createGlobalCompany = async (req, res) => {
 
 export const getAllGlobalCompanies = async (req, res) => {
   try {
-    const companies = await GlobalCompany.find().sort({ name: 1 });
-    res.json(companies);
+    const companies = await GlobalCompany.find().sort({ name: 1 }).lean();
+
+    // Count medicines for each company
+    const counts = await GlobalMedicine.aggregate([
+      { $group: { _id: '$manufacturer', count: { $sum: 1 } } }
+    ]);
+
+    const countMap = counts.reduce((acc, curr) => {
+      acc[curr._id.toString()] = curr.count;
+      return acc;
+    }, {});
+
+    const enrichedCompanies = companies.map(c => ({
+      ...c,
+      medicineCount: countMap[c._id.toString()] || 0
+    }));
+
+    res.json(enrichedCompanies);
   } catch (err) {
+    console.error('Get Global Companies Error:', err);
     res.status(500).json({ msg: 'Server error' });
   }
 };

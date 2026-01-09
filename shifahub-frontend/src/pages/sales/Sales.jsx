@@ -59,6 +59,15 @@ const Sales = () => {
     const [autoCreateCustomer, setAutoCreateCustomer] = useState(true);
     const [activeTab, setActiveTab] = useState(location.state?.tab || 'pos');
 
+    // Fetch store info for receipt header
+    const { data: store } = useQuery({
+        queryKey: ['my-store'],
+        queryFn: async () => {
+            const res = await api.get('/store/me');
+            return res.data;
+        }
+    });
+
     // Sync tab with location state
     useEffect(() => {
         if (location.state?.tab) {
@@ -287,6 +296,8 @@ const Sales = () => {
         setCustomerSearch('');
     };
 
+    const [autoPrint, setAutoPrint] = useState(false);
+
     const createSaleMutation = useMutation({
         mutationFn: (saleData) => api.post('/sale', saleData),
         onSuccess: (res) => {
@@ -296,6 +307,13 @@ const Sales = () => {
             setLastSale(res.data.sale);
             setShowReceipt(true);
             resetForm();
+
+            // Pro Tip: Auto-trigger print if enabled
+            if (autoPrint) {
+                setTimeout(() => {
+                    window.print();
+                }, 500); // Small delay to let the modal content render
+            }
         },
         onError: (error) => {
             alert(`Checkout failed: ${error.response?.data?.msg || error.message}`);
@@ -424,6 +442,16 @@ const Sales = () => {
                                 <WifiOff className="w-3 h-3" /> {t('offline')}
                             </span>
                         )}
+
+                        {/* Auto-Print Toggle */}
+                        <button
+                            onClick={() => setAutoPrint(!autoPrint)}
+                            className={`flex items-center gap-2 px-3 py-1 rounded-full border transition-all text-[10px] font-black uppercase ${autoPrint ? 'bg-amber-50 text-amber-600 border-amber-100' : 'bg-slate-50 text-slate-400 border-slate-100'}`}
+                        >
+                            <Printer className="w-3 h-3" />
+                            {autoPrint ? 'Auto-Print: ON' : 'Auto-Print: OFF'}
+                            <div className={`w-2 h-2 rounded-full ${autoPrint ? 'bg-amber-500 animate-pulse' : 'bg-slate-300'}`}></div>
+                        </button>
                     </div>
                 </div>
 
@@ -1155,6 +1183,82 @@ const Sales = () => {
                     </div>
                 )}
             </AnimatePresence>
+
+            {/* Hidden Thermal Receipt (Only visible during print) */}
+            <div id="thermal-receipt" className="hidden print:block">
+                <div style={{ textAlign: 'center', marginBottom: '4mm' }}>
+                    <h2 style={{ fontSize: '14pt', fontWeight: 'bold', margin: '0' }}>{store?.name || 'SHIFA PHARMACY'}</h2>
+                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>{store?.address || 'Medical Store POS'}</p>
+                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>Phone: {store?.phone || '-'}</p>
+                    <div style={{ borderBottom: '1px dashed black', margin: '3mm 0' }}></div>
+                    <h3 style={{ fontSize: '10pt', fontWeight: 'bold', margin: '2mm 0' }}>SALE INVOICE</h3>
+                </div>
+
+                <div style={{ fontSize: '9pt', marginBottom: '4mm' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Inv #: {lastSale?.invoiceNumber || lastSale?._id?.slice(-6).toUpperCase()}</span>
+                        <span>Date: {new Date(lastSale?.createdAt).toLocaleDateString()}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Customer: {lastSale?.customerName || 'Guest'}</span>
+                        <span>{new Date(lastSale?.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    </div>
+                </div>
+
+                <table style={{ width: '100%', fontSize: '8.5pt', borderCollapse: 'collapse', marginBottom: '4mm' }}>
+                    <thead>
+                        <tr style={{ borderBottom: '1px solid black' }}>
+                            <th style={{ textAlign: 'left', padding: '1mm 0' }}>Item</th>
+                            <th style={{ textAlign: 'center' }}>Qty</th>
+                            <th style={{ textAlign: 'right' }}>Price</th>
+                            <th style={{ textAlign: 'right' }}>Total</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {lastSale?.items?.map((item, idx) => (
+                            <tr key={idx}>
+                                <td style={{ padding: '1mm 0', maxWidth: '35mm', overflow: 'hidden' }}>{item.name}</td>
+                                <td style={{ textAlign: 'center' }}>{item.quantity}</td>
+                                <td style={{ textAlign: 'right' }}>{item.salePrice?.toFixed(0)}</td>
+                                <td style={{ textAlign: 'right' }}>{(item.salePrice * item.quantity).toFixed(0)}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+
+                <div style={{ borderTop: '1px dashed black', paddingTop: '2mm' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt' }}>
+                        <span>Subtotal:</span>
+                        <span>PKR {lastSale?.subtotal?.toLocaleString()}</span>
+                    </div>
+                    {lastSale?.discountAmount > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt' }}>
+                            <span>Discount:</span>
+                            <span>-PKR {lastSale?.discountAmount?.toLocaleString()}</span>
+                        </div>
+                    )}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11pt', fontWeight: 'bold', margin: '1mm 0' }}>
+                        <span>GRAND TOTAL:</span>
+                        <span>PKR {lastSale?.total?.toLocaleString()}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt' }}>
+                        <span>Paid:</span>
+                        <span>PKR {lastSale?.paidAmount?.toLocaleString()}</span>
+                    </div>
+                    {lastSale?.total - lastSale?.paidAmount > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10pt', fontWeight: 'bold' }}>
+                            <span>Balance Due:</span>
+                            <span>PKR {(lastSale.total - lastSale.paidAmount).toLocaleString()}</span>
+                        </div>
+                    )}
+                </div>
+
+                <div style={{ textAlign: 'center', marginTop: '6mm', fontSize: '8pt', borderTop: '1px solid black', paddingTop: '2mm' }}>
+                    <p style={{ margin: '1mm 0' }}>Thank you for shopping at ShifaHub!</p>
+                    <p style={{ fontWeight: 'bold' }}>Return Policy: 3 Days (Original Receipt Required)</p>
+                    <p style={{ fontSize: '7pt', color: '#666', marginTop: '2mm' }}>Electronically Generated | shifahub.com</p>
+                </div>
+            </div>
         </div >
     );
 };

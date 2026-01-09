@@ -84,3 +84,37 @@ body {
 .animate-fade-in {
   animation: fadeIn 0.5s ease-out forwards;
 }
+
+/* POS Thermal Printer Support (80mm / 58mm) */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #thermal-receipt, #thermal-receipt * {
+    visibility: visible;
+  }
+  #thermal-receipt {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 80mm;
+    margin: 0;
+    padding: 2mm;
+    background: white !important;
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 10pt;
+    color: black !important;
+  }
+  @page {
+    margin: 0;
+    size: auto;
+  }
+  body {
+    margin: 0;
+    background: white !important;
+  }
+  * {
+    -webkit-print-color-adjust: exact !important;
+    color-adjust: exact !important;
+  }
+}

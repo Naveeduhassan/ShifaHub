@@ -350,9 +350,8 @@ export const recordPayment = async (req, res) => {
     }
 
     const session = await mongoose.startSession();
-    session.startTransaction();
-
     try {
+        session.startTransaction();
         const customer = await Customer.findOne({ _id: id, storeId }).session(session);
         if (!customer) throw new Error('Customer not found');
 
@@ -378,7 +377,6 @@ export const recordPayment = async (req, res) => {
         customer.outstandingBalance = newBalance;
         customer.paidAmount = (customer.paidAmount || 0) + paymentAmount;
 
-        // Push to legacy udharHistory for backward compatibility
         customer.udharHistory.push({
             date: date || new Date(),
             amount: paymentAmount,
@@ -390,9 +388,48 @@ export const recordPayment = async (req, res) => {
         await customer.save({ session });
         await session.commitTransaction();
 
-        res.json({ msg: 'Payment recorded and synced with ledger', customer });
+        // Populate createdBy for the response
+        await ledgerEntry.populate('createdBy', 'name employeeId');
+
+        res.json({
+            msg: 'Payment recorded and synced with ledger',
+            customer,
+            ledgerEntry // Return this for receipt generation
+        });
     } catch (err) {
-        await session.abortTransaction();
+        if (session.inTransaction()) await session.abortTransaction();
+
+        // Fallback for standalone MongoDB (No Transactions)
+        if (err.message.includes('replica set member') || err.message.includes('Transaction numbers')) {
+            try {
+                const customer = await Customer.findOne({ _id: id, storeId });
+                const prevBalance = customer.outstandingBalance || 0;
+                const newBalance = Math.max(0, prevBalance - paymentAmount);
+
+                const ledgerEntry = new CustomerLedger({
+                    storeId, customerId: id, type: 'Payment',
+                    description: description || 'Payment Received (Profile)',
+                    paidAmount: paymentAmount, balance: -paymentAmount,
+                    runningBalance: newBalance, paymentMethod,
+                    date: date || new Date(), createdBy: userId,
+                });
+                await ledgerEntry.save();
+
+                customer.outstandingBalance = newBalance;
+                customer.paidAmount = (customer.paidAmount || 0) + paymentAmount;
+                customer.udharHistory.push({
+                    date: date || new Date(), amount: paymentAmount,
+                    description: description, paid: true, paidDate: new Date()
+                });
+                await customer.save();
+
+                await ledgerEntry.populate('createdBy', 'name employeeId');
+                return res.json({ msg: 'Payment recorded (standalone mode)', customer, ledgerEntry });
+            } catch (fallbackErr) {
+                return res.status(400).json({ msg: fallbackErr.message });
+            }
+        }
+
         console.error('Record Payment Error:', err.message);
         res.status(400).json({ msg: err.message });
     } finally {
@@ -417,9 +454,8 @@ export const addUdhar = async (req, res) => {
     }
 
     const session = await mongoose.startSession();
-    session.startTransaction();
-
     try {
+        session.startTransaction();
         const customer = await Customer.findOne({ _id: id, storeId }).session(session);
         if (!customer) throw new Error('Customer not found');
 
@@ -445,7 +481,6 @@ export const addUdhar = async (req, res) => {
         customer.totalPurchases = (customer.totalPurchases || 0) + udharAmount;
         customer.customerType = 'Credit';
 
-        // Legacy history
         customer.udharHistory.push({
             date: date || new Date(),
             amount: udharAmount,
@@ -459,7 +494,38 @@ export const addUdhar = async (req, res) => {
 
         res.json({ msg: 'Udhar recorded and synced with ledger', customer });
     } catch (err) {
-        await session.abortTransaction();
+        if (session.inTransaction()) await session.abortTransaction();
+
+        // Fallback for standalone MongoDB (No Transactions)
+        if (err.message.includes('replica set member') || err.message.includes('Transaction numbers')) {
+            try {
+                const customer = await Customer.findOne({ _id: id, storeId });
+                const prevBalance = customer.outstandingBalance || 0;
+                const newBalance = prevBalance + udharAmount;
+
+                const ledgerEntry = new CustomerLedger({
+                    storeId, customerId: id, type: 'Sale',
+                    description: description || `Manual Udhar: ${invoiceNumber || 'N/A'}`,
+                    totalAmount: udharAmount, balance: udharAmount,
+                    runningBalance: newBalance, date: date || new Date(),
+                    createdBy: userId,
+                });
+                await ledgerEntry.save();
+
+                customer.outstandingBalance = newBalance;
+                customer.totalPurchases = (customer.totalPurchases || 0) + udharAmount;
+                customer.customerType = 'Credit';
+                customer.udharHistory.push({
+                    date: date || new Date(), amount: udharAmount,
+                    description: description, invoiceNumber: invoiceNumber, paid: false
+                });
+                await customer.save();
+                return res.json({ msg: 'Udhar recorded (standalone mode)', customer });
+            } catch (fallbackErr) {
+                return res.status(400).json({ msg: fallbackErr.message });
+            }
+        }
+
         console.error('Add Udhar Error:', err.message);
         res.status(400).json({ msg: err.message });
     } finally {

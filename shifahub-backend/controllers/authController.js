@@ -140,8 +140,18 @@ export const login = async (req, res) => {
       payload,
       process.env.JWT_SECRET,
       { expiresIn: process.env.JWT_EXPIRE },
-      (err, token) => {
+      async (err, token) => {
         if (err) throw err;
+
+        // ✅ Log Audit
+        await logAudit({
+          storeId: user.storeId,
+          staffId: user._id,
+          action: 'LOGIN',
+          details: `${user.name} logged in`,
+          req
+        });
+
         res.json({ token });
       }
     );

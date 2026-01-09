@@ -14,8 +14,10 @@ import {
     Search
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { format } from 'date-fns';
+import { format, isValid } from 'date-fns';
 import api from '../../utils/axios';
+import jsPDF from 'jspdf';
+import 'jspdf-autotable';
 import Button from '../ui/Button';
 import Input from '../ui/Input';
 
@@ -47,10 +49,16 @@ const CustomerLedgerTable = ({ customerId }) => {
     // Record Payment Mutation
     const paymentMutation = useMutation({
         mutationFn: (data) => api.post('/ledger/customer/payment', { ...data, customerId }),
-        onSuccess: () => {
+        onSuccess: (response) => {
             queryClient.invalidateQueries({ queryKey: ['ledger', customerId] });
             queryClient.invalidateQueries({ queryKey: ['customers'] });
             setShowPaymentModal(false);
+
+            // Pro Feature: Auto-show print option or just print
+            if (window.confirm('Payment recorded! Do you want to print the receipt now?')) {
+                handlePrintReceipt(response.data.ledgerEntry);
+            }
+
             setPaymentData({
                 amount: '',
                 paymentMethod: 'cash',
@@ -72,6 +80,71 @@ const CustomerLedgerTable = ({ customerId }) => {
             queryClient.invalidateQueries({ queryKey: ['customers'] });
         }
     });
+
+    const handlePrintReceipt = (receipt) => {
+        const doc = new jsPDF({
+            unit: 'mm',
+            format: [80, 150] // POS Terminal Size
+        });
+
+        // Professional Styling
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(14);
+        doc.text('SHIFAHUB', 40, 10, { align: 'center' });
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.text('Smart Pharmacy Management System', 40, 14, { align: 'center' });
+        doc.line(5, 16, 75, 16);
+
+        // Receipt Info
+        doc.setFont('helvetica', 'bold');
+        doc.text('PAYMENT RECEIPT', 5, 22);
+        doc.setFont('helvetica', 'normal');
+        doc.text(`Date: ${format(new Date(receipt.date), 'MMM dd, yyyy hh:mm a')}`, 5, 26);
+        doc.text(`RID: ${receipt._id.toString().slice(-6).toUpperCase()}`, 5, 30);
+
+        // Customer Info
+        doc.line(5, 34, 75, 34);
+        doc.text(`Patient/Customer:`, 5, 38);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`${ledgerData?.customer?.name || 'Valued Customer'}`, 5, 42);
+        doc.setFont('helvetica', 'normal');
+
+        // Payment Details
+        doc.setFillColor(245, 245, 245);
+        doc.rect(5, 46, 70, 20, 'F');
+        doc.setFontSize(10);
+        doc.text('Amount Paid:', 10, 53);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`PKR ${receipt.paidAmount.toLocaleString()}`, 70, 53, { align: 'right' });
+
+        doc.setFontSize(8);
+        doc.setFont('helvetica', 'normal');
+        doc.text('Payment Method:', 10, 60);
+        doc.text(`${receipt.paymentMethod.toUpperCase()}`, 70, 60, { align: 'right' });
+
+        // Balance
+        doc.line(5, 70, 75, 70);
+        doc.text('Remaining Balance:', 5, 75);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`PKR ${receipt.runningBalance.toLocaleString()}`, 70, 75, { align: 'right' });
+
+        // Staff Info
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(7);
+        doc.text('Issued By:', 5, 85);
+        doc.text(`${receipt.createdBy?.name || 'System Administrator'} (${receipt.createdBy?.employeeId || 'ID-000'})`, 5, 89);
+
+        // Footer
+        doc.setFontSize(7);
+        doc.setFont('helvetica', 'italic');
+        doc.text('Thank you for your payment!', 40, 105, { align: 'center' });
+        doc.text('Verify logs at shifahub.com', 40, 109, { align: 'center' });
+
+        doc.autoPrint();
+        window.open(doc.output('bloburl'), '_blank');
+    };
 
     const handleRowDelete = (id) => {
         if (window.confirm('Are you sure you want to revert this payment?')) {
@@ -159,14 +232,24 @@ const CustomerLedgerTable = ({ customerId }) => {
                                         <td className="px-8 py-5 text-right font-black text-slate-900 text-sm">
                                             PKR {entry.runningBalance?.toLocaleString()}
                                         </td>
-                                        <td className="px-4 py-5 text-right">
+                                        <td className="px-4 py-5 text-right flex items-center justify-end gap-1">
                                             {entry.type === 'Payment' && (
-                                                <button
-                                                    onClick={() => handleRowDelete(entry._id)}
-                                                    className="p-2 text-slate-300 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-all opacity-0 group-hover:opacity-100"
-                                                >
-                                                    <Trash2 className="w-4 h-4" />
-                                                </button>
+                                                <>
+                                                    <button
+                                                        onClick={() => handlePrintReceipt(entry)}
+                                                        className="p-2 text-slate-300 hover:text-shifa-blue hover:bg-blue-50 rounded-lg transition-all opacity-0 group-hover:opacity-100"
+                                                        title="Print Receipt"
+                                                    >
+                                                        <Printer className="w-4 h-4" />
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleRowDelete(entry._id)}
+                                                        className="p-2 text-slate-300 hover:text-rose-500 hover:bg-rose-50 rounded-lg transition-all opacity-0 group-hover:opacity-100"
+                                                        title="Delete Entry"
+                                                    >
+                                                        <Trash2 className="w-4 h-4" />
+                                                    </button>
+                                                </>
                                             )}
                                         </td>
                                     </tr>
@@ -278,7 +361,11 @@ const CustomerLedgerTable = ({ customerId }) => {
                                         <FileText className="w-8 h-8" />
                                     </div>
                                     <p className="text-2xl font-black text-slate-900">#{selectedSale.invoiceNumber}</p>
-                                    <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">{format(new Date(selectedSale.createdAt), 'MMM dd, yyyy - hh:mm a')}</p>
+                                    <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">
+                                        {selectedSale.createdAt && isValid(new Date(selectedSale.createdAt))
+                                            ? format(new Date(selectedSale.createdAt), 'MMM dd, yyyy - hh:mm a')
+                                            : 'N/A'}
+                                    </p>
                                 </div>
 
                                 <div className="space-y-3">
