@@ -58,6 +58,7 @@ const Sales = () => {
     const [isOfflineProcessing, setIsOfflineProcessing] = useState(false);
     const [autoCreateCustomer, setAutoCreateCustomer] = useState(true);
     const [activeTab, setActiveTab] = useState(location.state?.tab || 'pos');
+    const [saleToPrint, setSaleToPrint] = useState(null); // Dynamic print target
 
     // Fetch store info for receipt header
     const { data: store } = useQuery({
@@ -134,7 +135,8 @@ const Sales = () => {
     // Helper: Get price for a specific unit
     const getUnitPrice = (med, unit, batchPrice = null) => {
         const basePrice = batchPrice || med.currentSalePrice || med.batches?.[0]?.salePrice || 0;
-        const { perBox = 1, perStrip = 1 } = med.packing || {};
+        const perBox = med.packing?.perBox > 0 ? med.packing.perBox : 1;
+        const perStrip = med.packing?.perStrip > 0 ? med.packing.perStrip : 1;
         const { unit: boxUnit = 'box', subUnit: stripUnit = 'strip' } = med.packing || {};
 
         if (unit === 'box' || unit === boxUnit) return basePrice;
@@ -188,7 +190,12 @@ const Sales = () => {
                 batchNumber: batchNum,
                 expiry: batchToUse?.expiry || med.expiry || null,
                 salePrice: unitPrice, // Unit Price
-                taxPercentage: med.taxPercentage || 0,
+                expiry: batchToUse?.expiry || med.expiry || null,
+                salePrice: unitPrice, // Unit Price
+                taxPercentage: (med.gst || 0) + (med.advanceTax || 0) + (med.saleTax || 0), // Aggregate taxes
+                gst: med.gst || 0,
+                advanceTax: med.advanceTax || 0,
+                saleTax: med.saleTax || 0,
                 batchMaxStock: batchToUse?.quantity || med.totalStock || 999
             }]);
         }
@@ -196,11 +203,7 @@ const Sales = () => {
     };
 
     const updateQuantity = (id, batchNumber, unit, newQty) => {
-        const qty = parseInt(newQty) || 0;
-        if (qty <= 0) {
-            removeFromCart(id, batchNumber, unit);
-            return;
-        }
+        const qty = Math.max(0, parseInt(newQty) || 0); // Ensure non-negative
 
         setCart(cart.map(item => {
             if (item._id === id && item.batchNumber === batchNumber && item.unit === unit) {
@@ -237,7 +240,11 @@ const Sales = () => {
     };
 
     const totalAmount = cart.reduce((sum, item) => sum + (item.salePrice * item.quantity), 0);
-    const totalTax = cart.reduce((sum, item) => sum + (item.salePrice * item.quantity * (item.taxPercentage || 0) / 100), 0);
+    const totalTax = cart.reduce((sum, item) => {
+        const itemTotal = item.salePrice * item.quantity;
+        const taxRate = (item.gst || 0) + (item.advanceTax || 0) + (item.saleTax || 0);
+        return sum + (itemTotal * taxRate / 100);
+    }, 0);
 
     // Calculate discount based on percentage if provided, otherwise use amount
     let discount = 0;
@@ -296,7 +303,13 @@ const Sales = () => {
         setCustomerSearch('');
     };
 
-    const [autoPrint, setAutoPrint] = useState(false);
+    const [autoPrint, setAutoPrint] = useState(() => {
+        return localStorage.getItem('shifahub_autoprint') === 'true';
+    });
+
+    useEffect(() => {
+        localStorage.setItem('shifahub_autoprint', autoPrint);
+    }, [autoPrint]);
 
     const createSaleMutation = useMutation({
         mutationFn: (saleData) => api.post('/sale', saleData),
@@ -310,6 +323,7 @@ const Sales = () => {
 
             // Pro Tip: Auto-trigger print if enabled
             if (autoPrint) {
+                setSaleToPrint(res.data.sale);
                 setTimeout(() => {
                     window.print();
                 }, 500); // Small delay to let the modal content render
@@ -358,18 +372,18 @@ const Sales = () => {
             customerEmail,
             customerId,
             autoCreateCustomer,
-            subtotal: totalAmount,
-            taxAmount: totalTax,
-            total: netAmount,
-            paidAmount: parseFloat(paidAmount) || netAmount,
+            subtotal: parseFloat(totalAmount) || 0,
+            taxAmount: parseFloat(totalTax) || 0,
+            total: parseFloat(netAmount) || 0,
+            paidAmount: (paidAmount === '' || isNaN(parseFloat(paidAmount))) ? netAmount : parseFloat(paidAmount),
             discountAmount: discount,
             discountPercentage: discountPercentage,
             paymentMethod,
-            paymentStatus: netAmount > (parseFloat(paidAmount) || 0) ? 'Credit' : 'Paid',
+            paymentStatus: netAmount > ((paidAmount === '' || isNaN(parseFloat(paidAmount))) ? netAmount : parseFloat(paidAmount)) ? 'Credit' : 'Paid',
             doctorName,
             patientDetails: {
                 age: patientAge ? parseInt(patientAge) : undefined,
-                gender: patientGender
+                gender: patientGender || undefined
             },
             notes,
             paymentReference
@@ -714,7 +728,14 @@ const Sales = () => {
                         </div>
                     </>
                 ) : (
-                    <SalesHistory isRtl={isRtl} />
+                    <SalesHistory
+                        isRtl={isRtl}
+                        onPrint={(sale) => {
+                            setSaleToPrint(sale);
+                            // Brief delay to ensure state updates before print dialog
+                            setTimeout(() => window.print(), 100);
+                        }}
+                    />
                 )}
             </motion.div>
 
@@ -839,54 +860,74 @@ const Sales = () => {
                                 </div>
                             </div>
 
-                            {/* 2. Prescriber & Context */}
-                            <div className="space-y-4 border-t border-white/5 pt-6">
-                                <div className="flex items-center gap-2 mb-2">
-                                    <div className="w-1.5 h-1.5 rounded-full bg-shifa-blue"></div>
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Prescriber & Notes</span>
-                                </div>
-                                <div className="grid grid-cols-2 gap-3">
-                                    <input
-                                        type="text"
-                                        placeholder={t('doctorName', 'Doctor Name')}
-                                        value={doctorName}
-                                        onChange={(e) => setDoctorName(e.target.value)}
-                                        className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
-                                    />
-                                    <input
-                                        type="text"
-                                        placeholder={t('refId', 'REF/ID')}
-                                        value={paymentReference}
-                                        onChange={(e) => setPaymentReference(e.target.value)}
-                                        className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
-                                    />
-                                </div>
-                                <div className="grid grid-cols-2 gap-3">
-                                    <input
-                                        type="number"
-                                        placeholder={t('age', 'Age')}
-                                        value={patientAge}
-                                        onChange={(e) => setPatientAge(e.target.value)}
-                                        className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
-                                    />
-                                    <select
-                                        value={patientGender}
-                                        onChange={(e) => setPatientGender(e.target.value)}
-                                        className={`w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black text-sm ${!patientGender ? 'text-slate-600' : 'text-slate-900'}`}
-                                    >
-                                        <option value="" className="text-slate-800">{t('gender', 'Gender')}</option>
-                                        <option value="Male" className="text-slate-800">Male</option>
-                                        <option value="Female" className="text-slate-800">Female</option>
-                                        <option value="Other" className="text-slate-800">Other</option>
-                                    </select>
-                                </div>
-                                <textarea
-                                    placeholder={t('notes', 'Accounting Notes...')}
-                                    value={notes}
-                                    onChange={(e) => setNotes(e.target.value)}
-                                    rows="2"
-                                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm resize-none"
-                                />
+                            {/* 2. Prescriber & Context (Collapsible for speed) */}
+                            <div className="border-t border-white/5 pt-6">
+                                <button
+                                    onClick={() => setShowProDetails(!showProDetails)}
+                                    className="w-full flex items-center justify-between mb-2 group/pro"
+                                >
+                                    <div className="flex items-center gap-2">
+                                        <div className={`w-1.5 h-1.5 rounded-full ${showProDetails ? 'bg-shifa-blue' : 'bg-slate-500'}`}></div>
+                                        <span className={`text-[10px] font-black uppercase tracking-widest ${showProDetails ? 'text-shifa-blue' : 'text-slate-400 group-hover/pro:text-slate-200'}`}>
+                                            Prescriber & Patient Details (Optional)
+                                        </span>
+                                    </div>
+                                    <ChevronRight className={`w-4 h-4 text-slate-500 transition-transform ${showProDetails ? 'rotate-90' : ''}`} />
+                                </button>
+
+                                <AnimatePresence>
+                                    {showProDetails && (
+                                        <motion.div
+                                            initial={{ height: 0, opacity: 0 }}
+                                            animate={{ height: 'auto', opacity: 1 }}
+                                            exit={{ height: 0, opacity: 0 }}
+                                            className="overflow-hidden space-y-4 pt-4"
+                                        >
+                                            <div className="grid grid-cols-2 gap-3">
+                                                <input
+                                                    type="text"
+                                                    placeholder={t('doctorName', 'Doctor Name (Optional)')}
+                                                    value={doctorName}
+                                                    onChange={(e) => setDoctorName(e.target.value)}
+                                                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
+                                                />
+                                                <input
+                                                    type="text"
+                                                    placeholder={t('refId', 'REF/ID (Optional)')}
+                                                    value={paymentReference}
+                                                    onChange={(e) => setPaymentReference(e.target.value)}
+                                                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
+                                                />
+                                            </div>
+                                            <div className="grid grid-cols-2 gap-3">
+                                                <input
+                                                    type="number"
+                                                    placeholder={t('age', 'Age (Optional)')}
+                                                    value={patientAge}
+                                                    onChange={(e) => setPatientAge(e.target.value)}
+                                                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
+                                                />
+                                                <select
+                                                    value={patientGender}
+                                                    onChange={(e) => setPatientGender(e.target.value)}
+                                                    className={`w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black text-sm ${!patientGender ? 'text-slate-600' : 'text-slate-900'}`}
+                                                >
+                                                    <option value="" className="text-slate-800">{t('gender', 'Gender (Optional)')}</option>
+                                                    <option value="Male" className="text-slate-800">Male</option>
+                                                    <option value="Female" className="text-slate-800">Female</option>
+                                                    <option value="Other" className="text-slate-800">Other</option>
+                                                </select>
+                                            </div>
+                                            <textarea
+                                                placeholder={t('notes', 'Accounting Notes (Optional)...')}
+                                                value={notes}
+                                                onChange={(e) => setNotes(e.target.value)}
+                                                rows="2"
+                                                className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm resize-none"
+                                            />
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
                             </div>
 
                             {/* 3. Financial Summary */}
@@ -1153,7 +1194,10 @@ const Sales = () => {
                                         {t('invoice')}
                                     </button>
                                     <button
-                                        onClick={() => window.print()}
+                                        onClick={() => {
+                                            setSaleToPrint(lastSale);
+                                            setTimeout(() => window.print(), 100);
+                                        }}
                                         className="flex flex-col items-center gap-2 p-5 bg-slate-50 rounded-4xl text-slate-600 font-black text-xs uppercase tracking-widest hover:bg-slate-100 transition-colors"
                                     >
                                         <Printer className="w-6 h-6 text-shifa-green" />
@@ -1184,79 +1228,153 @@ const Sales = () => {
                 )}
             </AnimatePresence>
 
-            {/* Hidden Thermal Receipt (Only visible during print) */}
+            {/* Hidden Thermal Sale Invoice (Only visible during print) */}
             <div id="thermal-receipt" className="hidden print:block">
                 <div style={{ textAlign: 'center', marginBottom: '4mm' }}>
-                    <h2 style={{ fontSize: '14pt', fontWeight: 'bold', margin: '0' }}>{store?.name || 'SHIFA PHARMACY'}</h2>
-                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>{store?.address || 'Medical Store POS'}</p>
-                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>Phone: {store?.phone || '-'}</p>
+                    <h2 style={{ fontSize: '14pt', fontWeight: 'bold', margin: '0' }}>{store?.name || 'SHIFA HUB PHARMACY'}</h2>
+                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>{store?.address || 'Main Bazar Timergara'}</p>
+                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>Phone: {store?.phone || '03XX-XXXXXXX'}</p>
+                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>Drug License No: {store?.licenseNumber || 'DL-12345'}</p>
+                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>NTN: {store?.ntn || '1234567-8'}</p>
                     <div style={{ borderBottom: '1px dashed black', margin: '3mm 0' }}></div>
-                    <h3 style={{ fontSize: '10pt', fontWeight: 'bold', margin: '2mm 0' }}>SALE INVOICE</h3>
+                    <h3 style={{ fontSize: '10pt', fontWeight: 'bold', margin: '2mm 0' }}>*** SALE INVOICE ***</h3>
                 </div>
 
-                <div style={{ fontSize: '9pt', marginBottom: '4mm' }}>
+                <div style={{ fontSize: '8.5pt', marginBottom: '4mm' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Inv #: {lastSale?.invoiceNumber || lastSale?._id?.slice(-6).toUpperCase()}</span>
-                        <span>Date: {new Date(lastSale?.createdAt).toLocaleDateString()}</span>
+                        <span>Invoice No:</span>
+                        <span>S-{(saleToPrint || lastSale)?.invoiceNumber || (saleToPrint || lastSale)?._id?.slice(-6).toUpperCase()}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Customer: {lastSale?.customerName || 'Guest'}</span>
-                        <span>{new Date(lastSale?.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        <span>Date:</span>
+                        <span>{new Date((saleToPrint || lastSale)?.createdAt || Date.now()).toLocaleDateString()}</span>
                     </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Time:</span>
+                        <span>{new Date((saleToPrint || lastSale)?.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                    </div>
+                    <div style={{ borderBottom: '1px solid #ddd', margin: '1mm 0' }}></div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Customer Name:</span>
+                        <span>{(saleToPrint || lastSale)?.customerName || 'Guest'}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Phone:</span>
+                        <span>{(saleToPrint || lastSale)?.customerPhone || '03XX-XXXXXXX'}</span>
+                    </div>
+                    <div style={{ borderBottom: '1px solid #ddd', margin: '1mm 0' }}></div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Served By:</span>
+                        <span>{(saleToPrint || lastSale)?.salesmanName || 'Admin'}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Staff ID:</span>
+                        <span>{(saleToPrint || lastSale)?.salesmanEmployeeId || 'OWNER'}</span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                        <span>Role:</span>
+                        <span>Cashier</span>
+                    </div>
+
+                    {/* Pro/Optional Details (Conditional) */}
+                    {(saleToPrint || lastSale)?.doctorName && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#1e293b', fontWeight: 'bold' }}>
+                            <span>Doctor:</span>
+                            <span>{(saleToPrint || lastSale).doctorName}</span>
+                        </div>
+                    )}
+                    {(saleToPrint || lastSale)?.patientDetails?.age && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                            <span>Patient Age:</span>
+                            <span>{(saleToPrint || lastSale).patientDetails.age} Y</span>
+                        </div>
+                    )}
+                    {(saleToPrint || lastSale)?.patientDetails?.gender && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                            <span>Gender:</span>
+                            <span>{(saleToPrint || lastSale).patientDetails.gender}</span>
+                        </div>
+                    )}
+                    {(saleToPrint || lastSale)?.notes && (
+                        <div style={{ borderTop: '1px dashed #ddd', marginTop: '1mm', paddingTop: '1mm', fontSize: '7.5pt', fontStyle: 'italic' }}>
+                            Notes: {(saleToPrint || lastSale).notes}
+                        </div>
+                    )}
                 </div>
 
-                <table style={{ width: '100%', fontSize: '8.5pt', borderCollapse: 'collapse', marginBottom: '4mm' }}>
+                <table style={{ width: '100%', fontSize: '8pt', borderCollapse: 'collapse', marginBottom: '4mm' }}>
                     <thead>
                         <tr style={{ borderBottom: '1px solid black' }}>
-                            <th style={{ textAlign: 'left', padding: '1mm 0' }}>Item</th>
+                            <th style={{ textAlign: 'left', padding: '1mm 0' }}>Medicine</th>
+                            <th style={{ textAlign: 'center' }}>Batch</th>
                             <th style={{ textAlign: 'center' }}>Qty</th>
-                            <th style={{ textAlign: 'right' }}>Price</th>
                             <th style={{ textAlign: 'right' }}>Total</th>
                         </tr>
                     </thead>
                     <tbody>
-                        {lastSale?.items?.map((item, idx) => (
+                        {(saleToPrint || lastSale)?.items?.map((item, idx) => (
                             <tr key={idx}>
-                                <td style={{ padding: '1mm 0', maxWidth: '35mm', overflow: 'hidden' }}>{item.name}</td>
+                                <td style={{ padding: '1mm 0' }}>
+                                    {item.name}<br />
+                                    <span style={{ fontSize: '7pt', color: '#666' }}>Exp: {item.expiry ? new Date(item.expiry).toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' }) : '-'}</span>
+                                </td>
+                                <td style={{ textAlign: 'center' }}>{item.batchNumber}</td>
                                 <td style={{ textAlign: 'center' }}>{item.quantity}</td>
-                                <td style={{ textAlign: 'right' }}>{item.salePrice?.toFixed(0)}</td>
-                                <td style={{ textAlign: 'right' }}>{(item.salePrice * item.quantity).toFixed(0)}</td>
+                                <td style={{ textAlign: 'right' }}>{(item.salePrice * item.quantity).toLocaleString()}</td>
                             </tr>
                         ))}
                     </tbody>
                 </table>
 
                 <div style={{ borderTop: '1px dashed black', paddingTop: '2mm' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt' }}>
-                        <span>Subtotal:</span>
-                        <span>PKR {lastSale?.subtotal?.toLocaleString()}</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginBottom: '1mm' }}>
+                        <span>Sub Total:</span>
+                        <span>{(saleToPrint || lastSale)?.subtotal?.toLocaleString()}</span>
                     </div>
-                    {lastSale?.discountAmount > 0 && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt' }}>
-                            <span>Discount:</span>
-                            <span>-PKR {lastSale?.discountAmount?.toLocaleString()}</span>
-                        </div>
-                    )}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11pt', fontWeight: 'bold', margin: '1mm 0' }}>
-                        <span>GRAND TOTAL:</span>
-                        <span>PKR {lastSale?.total?.toLocaleString()}</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginBottom: '1mm' }}>
+                        <span>Discount ({(saleToPrint || lastSale)?.discountPercentage?.toFixed(2) || '0.00'}%):</span>
+                        <span>-{(saleToPrint || lastSale)?.discountAmount?.toLocaleString()}</span>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt' }}>
-                        <span>Paid:</span>
-                        <span>PKR {lastSale?.paidAmount?.toLocaleString()}</span>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginBottom: '1mm' }}>
+                        <span>GST (if any):</span>
+                        <span>{(saleToPrint || lastSale)?.taxAmount || 0}</span>
                     </div>
-                    {lastSale?.total - lastSale?.paidAmount > 0 && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10pt', fontWeight: 'bold' }}>
-                            <span>Balance Due:</span>
-                            <span>PKR {(lastSale.total - lastSale.paidAmount).toLocaleString()}</span>
-                        </div>
-                    )}
-                </div>
+                    <div style={{ borderBottom: '1px solid black', margin: '1mm 0' }}></div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11pt', fontWeight: 'bold' }}>
+                        <span>Grand Total:</span>
+                        <span>PKR {(saleToPrint || lastSale)?.total?.toLocaleString()}</span>
+                    </div>
 
-                <div style={{ textAlign: 'center', marginTop: '6mm', fontSize: '8pt', borderTop: '1px solid black', paddingTop: '2mm' }}>
-                    <p style={{ margin: '1mm 0' }}>Thank you for shopping at ShifaHub!</p>
-                    <p style={{ fontWeight: 'bold' }}>Return Policy: 3 Days (Original Receipt Required)</p>
-                    <p style={{ fontSize: '7pt', color: '#666', marginTop: '2mm' }}>Electronically Generated | shifahub.com</p>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginTop: '2mm' }}>
+                        <span>Paid Amount:</span>
+                        <span>PKR {(saleToPrint || lastSale)?.paidAmount?.toLocaleString()}</span>
+                    </div>
+                    {((saleToPrint || lastSale)?.total - (saleToPrint || lastSale)?.paidAmount) > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10pt', fontWeight: 'bold', color: 'red' }}>
+                            <span>Balance Due:</span>
+                            <span>PKR {((saleToPrint || lastSale).total - (saleToPrint || lastSale).paidAmount).toLocaleString()}</span>
+                        </div>
+                    )}
+
+                    <div style={{ marginTop: '4mm', fontSize: '8.5pt' }}>
+                        <p style={{ fontWeight: 'bold', marginBottom: '1mm' }}>Payment Mode:</p>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1mm' }}>
+                            <div>[{(saleToPrint || lastSale)?.paymentMethod?.toLowerCase() === 'cash' && (saleToPrint || lastSale)?.paymentStatus !== 'Credit' ? 'X' : ' '}] Cash</div>
+                            <div>[{(saleToPrint || lastSale)?.paymentMethod?.toLowerCase() === 'card' && (saleToPrint || lastSale)?.paymentStatus !== 'Credit' ? 'X' : ' '}] Card</div>
+                            <div>[{(saleToPrint || lastSale)?.paymentMethod?.toLowerCase() === 'online' && (saleToPrint || lastSale)?.paymentStatus !== 'Credit' ? 'X' : ' '}] Online</div>
+                            <div>[{(saleToPrint || lastSale)?.paymentStatus === 'Credit' ? 'X' : ' '}] Udhar (Ledger Entry)</div>
+                        </div>
+                    </div>
+
+                    <div style={{ marginTop: '4mm', fontSize: '8.5pt' }}>
+                        <b>Note:</b> {(saleToPrint || lastSale)?.notes || 'Medicines once sold cannot be returned without invoice.'}
+                    </div>
+
+                    <div style={{ textAlign: 'center', marginTop: '8mm', fontSize: '8pt', borderTop: '1px solid black', paddingTop: '2mm' }}>
+                        <p style={{ margin: '1mm 0', fontWeight: 'bold' }}>Thank You for Your Trust</p>
+                        <p style={{ margin: '1mm 0' }}>Powered by ShifaHub</p>
+                        <p style={{ fontSize: '7pt', color: '#666', marginTop: '2mm' }}>Mall-Style Professional POS | Audited</p>
+                    </div>
                 </div>
             </div>
         </div >

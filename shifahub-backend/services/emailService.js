@@ -68,7 +68,7 @@ export const getTemplate = (type, data) => {
                         <p style="margin:0 0 12px; color:#374151;">Hello,</p>
                         <p style="color:#374151; margin:0 0 12px;">The following items are nearing expiry:</p>
                         <pre style="background:#f8fafc;padding:10px;border-radius:6px;color:#111;">${data.message || 'No details provided'}</pre>
-                        <div style="margin-top:14px">${button('https://app.shifahub.pk/inventory?filter=expiring','View Inventory')}</div>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/inventory?filter=expiring', 'View Inventory')}</div>
                         ${footerHtml}
                     </div>
                 </div>
@@ -83,7 +83,7 @@ export const getTemplate = (type, data) => {
                         <h2 style="margin:0 0 8px; color:#b45309;">Low Stock Alert</h2>
                         <p style="color:#374151; margin:0 0 12px;">Some items have reached low stock levels.</p>
                         <pre style="background:#f8fafc;padding:10px;border-radius:6px;color:#111;">${data.message || 'No details provided'}</pre>
-                        <div style="margin-top:14px">${button('https://app.shifahub.pk/dashboard/medicines','Check Stock')}</div>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/dashboard/medicines', 'Check Stock')}</div>
                         ${footerHtml}
                     </div>
                 </div>
@@ -98,7 +98,7 @@ export const getTemplate = (type, data) => {
                         <h2 style="margin:0 0 8px; color:#b45309;">Subscription Expiry Notice</h2>
                         <p style="color:#374151; margin:0 0 12px;">Your subscription will expire soon. Please renew to avoid any interruption.</p>
                         <p style="color:#374151; font-weight:600;">${data.message || ''}</p>
-                        <div style="margin-top:14px">${button('https://app.shifahub.pk/subscription','Renew Now','#16a34a')}</div>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/subscription', 'Renew Now', '#16a34a')}</div>
                         ${footerHtml}
                     </div>
                 </div>
@@ -113,7 +113,7 @@ export const getTemplate = (type, data) => {
                         <h2 style="margin:0 0 8px; color:#b91c1c;">Out of Stock Alert</h2>
                         <p style="color:#374151; margin:0 0 12px;">The following items are out of stock:</p>
                         <pre style="background:#f8fafc;padding:10px;border-radius:6px;color:#111;">${data.message || 'No details provided'}</pre>
-                        <div style="margin-top:14px">${button('https://app.shifahub.pk/dashboard/medicines','Manage Inventory')}</div>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/dashboard/medicines', 'Manage Inventory')}</div>
                         ${footerHtml}
                     </div>
                 </div>
@@ -128,36 +128,55 @@ export const getTemplate = (type, data) => {
                         <h2 style="margin:0 0 8px; color:#064e3b;">Welcome aboard!</h2>
                         <p style="color:#374151; margin:0 0 12px;">Hi ${data?.name || ''},</p>
                         <p style="color:#374151;">Thanks for joining ShifaHub. Your account is ready — log in to get started.</p>
-                        <div style="margin-top:14px">${button('https://app.shifahub.pk/login','Go to Dashboard')}</div>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/login', 'Go to Dashboard')}</div>
                         ${footerHtml}
                     </div>
                 </div>
             `
         },
         trial_started: {
-            subject: 'Your ShifaHub Free Trial Started',
+            subject: 'Welcome to ShifaHub: Your 30-Day Free Trial Started',
             html: `
                 <div style="${containerStyle}">
                     <div style="${cardStyle}">
                         ${headerHtml}
-                        <h2 style="margin:0 0 8px; color:#064e3b;">Free Trial Activated</h2>
-                        <p style="color:#374151; margin:0 0 12px;">Your 7-day free trial for <strong>${data?.name || 'your store'}</strong> started.</p>
-                        <p style="color:#374151;">Trial ends on <strong>${new Date(data?.endDate || Date.now()).toDateString()}</strong>.</p>
-                        <div style="margin-top:14px">${button('https://app.shifahub.pk/subscription','View Subscription')}</div>
+                        <h2 style="margin:0 0 8px; color:#064e3b;">Free Trial Activated 🎁</h2>
+                        <p style="color:#374151; margin:0 0 12px;">Hi,</p>
+                        <p style="color:#374151; margin:0 0 12px;">Your <strong>30-day free trial</strong> for <strong>${data?.name || 'your store'}</strong> has been activated. You now have full access to all premium features of ShifaHub.</p>
+                        <p style="color:#374151; font-weight:600;">Trial Expiry: ${new Date(data?.endDate || Date.now()).toDateString()}</p>
+                        <p style="color:#374151;">Digitize your store, manage inventory, and track sales with ease.</p>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/dashboard', 'Explore Dashboard', '#10b981')}</div>
+                        ${footerHtml}
+                    </div>
+                </div>
+            `
+        },
+        trial_reminder: {
+            subject: `ShifaHub Alert: Your Free Trial expires in ${data?.daysLeft} days`,
+            html: `
+                <div style="${containerStyle}">
+                    <div style="${cardStyle}">
+                        ${headerHtml}
+                        <h2 style="margin:0 0 8px; color:#b45309;">Trial Expiry Notice ⏳</h2>
+                        <p style="color:#374151; margin:0 0 12px;">Your free trial for <strong>${data?.storeName || 'your pharmacy'}</strong> is coming to an end in <strong>${data?.daysLeft} days</strong>.</p>
+                        <p style="color:#374151; margin:0 0 12px; font-style:italic; border-left:4px solid #f59e0b; padding-left:12px; background:#fffbeb;">${data?.message || ''}</p>
+                        <p style="color:#374151;">To ensure uninterrupted access to your data and services, please choose a plan and upgrade before the trial ends.</p>
+                        <div style="margin-top:20px">${button('https://app.shifahub.pk/subscription', 'Upgrade Now', '#2563eb')}</div>
                         ${footerHtml}
                     </div>
                 </div>
             `
         },
         trial_ended: {
-            subject: 'Your ShifaHub Free Trial Ended',
+            subject: 'Important: Your ShifaHub Free Trial has Ended',
             html: `
                 <div style="${containerStyle}">
                     <div style="${cardStyle}">
                         ${headerHtml}
-                        <h2 style="margin:0 0 8px; color:#b91c1c;">Free Trial Ended</h2>
-                        <p style="color:#374151; margin:0 0 12px;">Your 7-day free trial has ended. To keep using ShifaHub, please subscribe.</p>
-                        <div style="margin-top:14px">${button('https://app.shifahub.pk/subscription','Subscribe Now','#16a34a')}</div>
+                        <h2 style="margin:0 0 8px; color:#b91c1c;">Free Trial Ended 🛑</h2>
+                        <p style="color:#374151; margin:0 0 12px;">Your 30-day free trial has expired. To keep using ShifaHub and access your store data, please select a subscription plan.</p>
+                        <p style="color:#374151;">Don't worry, your data is safe. Simply upgrade to pick up right where you left off.</p>
+                        <div style="margin-top:20px">${button('https://app.shifahub.pk/subscription', 'Upgrade to Premium', '#2563eb')}</div>
                         ${footerHtml}
                     </div>
                 </div>
@@ -185,7 +204,7 @@ export const getTemplate = (type, data) => {
                         ${headerHtml}
                         <h2 style="margin:0 0 8px; color:#b91c1c;">Password Reset Request</h2>
                         <p style="color:#374151; margin:0 0 12px;">We received a request to reset your password. This link expires in 1 hour.</p>
-                        <div style="margin-top:14px">${button(data.resetUrl || '#','Reset Password')}</div>
+                        <div style="margin-top:14px">${button(data.resetUrl || '#', 'Reset Password')}</div>
                         <p style="margin-top:12px; color:#6b7280; font-size:13px;">If you didn't request this, please ignore this email.</p>
                         ${footerHtml}
                     </div>
@@ -200,6 +219,27 @@ export const getTemplate = (type, data) => {
                         ${headerHtml}
                         <p style="color:#374151;">${data.message || ''}</p>
                         ${data.actionUrl ? `<div style=\"margin-top:14px\">${button(data.actionUrl, data.actionLabel || 'View')}</div>` : ''}
+                        ${footerHtml}
+                    </div>
+                </div>
+            `
+        },
+        support_reply: {
+            subject: `Re: ${data.originalSubject || 'Your Inquiry'}`,
+            html: `
+                <div style="${containerStyle}">
+                    <div style="${cardStyle}">
+                        ${headerHtml}
+                        <h2 style="margin:0 0 8px; color:#0f172a;">Support Reply</h2>
+                        <p style="color:#374151; margin:0 0 16px;">Hi ${data.name || ''},</p>
+                        <div style="color:#111; font-size:15px; border-left:4px solid #2e659a; padding-left:16px; margin-bottom:24px; line-height:1.6;">
+                            ${data.replyText || ''}
+                        </div>
+                        <div style="background:#f8fafc; border-radius:10px; padding:20px; border:1px solid #eef2f6;">
+                            <p style="margin:0 0 10px; font-size:12px; font-weight:700; color:#64748b; text-transform:uppercase; tracking:0.05em;">Original Message (${new Date(data.date || Date.now()).toLocaleDateString()})</p>
+                            <p style="margin:0; font-size:14px; color:#475569; font-style:italic; line-height:1.5;">"${data.originalMessage || ''}"</p>
+                        </div>
+                        <p style="margin:24px 0 0; color:#374151;">If you have any further questions, simply reply to this email or visit our dashboard.</p>
                         ${footerHtml}
                     </div>
                 </div>

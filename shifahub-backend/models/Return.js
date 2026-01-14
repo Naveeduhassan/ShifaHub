@@ -11,6 +11,7 @@ const ReturnItemSchema = new mongoose.Schema({
     quantity: { type: Number, required: true },
     unitPrice: { type: Number, required: true },
     subtotal: { type: Number, required: true },
+    expiryDate: { type: Date }, // Added for Pro Receipt
     condition: {
         type: String,
         enum: ['Resellable', 'Damaged', 'Expired'],
@@ -44,15 +45,25 @@ const ReturnSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
     },
+    billingStaffName: { type: String },
+    billingStaffEmployeeId: { type: String },
 
     items: [ReturnItemSchema],
 
     totalRefundAmount: { type: Number, required: true },
+    calculatedRefundAmount: { type: Number },
+    isManualRefund: { type: Boolean, default: false },
     refundMethod: {
         type: String,
         enum: ['Cash', 'Credit', 'Card'],
         default: 'Cash'
     },
+    returnType: {
+        type: String,
+        enum: ['Cash Return', 'Adjust in Next Purchase', 'Store Credit'],
+        default: 'Cash Return'
+    },
+    returnedByStaffRole: { type: String }, // Snapshot
     actionTaken: {
         type: String,
         enum: ['Refunded', 'Credit Note', 'Exchange'],
@@ -60,9 +71,16 @@ const ReturnSchema = new mongoose.Schema({
     }, // Added
     reason: {
         type: String,
-        enum: ['Expired', 'Wrong Item', 'Side Effect', 'Customer Request', 'Other'],
         required: true
     },
+    // Financial Snapshot for receipts
+    originalTotal: { type: Number },
+    originalSubtotal: { type: Number }, // Added
+    originalDiscount: { type: Number },
+    originalDiscountPercentage: { type: Number }, // Added
+    originalNotes: { type: String }, // Added
+    originalPaidAmount: { type: Number },
+    returnedByStaffName: { type: String },
 
     createdAt: { type: Date, default: Date.now }
 });

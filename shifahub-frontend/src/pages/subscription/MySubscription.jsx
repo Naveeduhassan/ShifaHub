@@ -132,12 +132,12 @@ const MySubscription = () => {
 
     const getStatusText = (status) => {
         const statusMap = {
-            active: t('subscription.active'),
-            grace_period: t('subscription.gracePeriod'),
+            active: t('sub.active'),
+            grace_period: t('sub.gracePeriod'),
             pending: isRtl ? 'تصدیق کے عمل میں' : 'Pending Verification',
-            expired: t('subscription.expired'),
-            blocked: t('subscription.blocked'),
-            trial: t('subscription.trial')
+            expired: t('sub.expired'),
+            blocked: t('sub.blocked'),
+            trial: t('sub.trial')
         };
         return statusMap[status] || status;
     };
@@ -211,7 +211,7 @@ const MySubscription = () => {
                         <div className="bg-white/10 backdrop-blur-sm p-6 rounded-2xl border border-white/20">
                             <DollarSign className="w-6 h-6 mb-3 text-blue-100" />
                             <p className="text-blue-100 text-sm font-bold mb-1">{isRtl ? 'قیمت' : 'Price'}</p>
-                            <p className="text-2xl font-black">{formatCurrency(subscriptionData.subscription.planId?.price)}</p>
+                            <p className="text-2xl font-black">{formatCurrency(subscriptionData.subscription.planId?.price || 0)}</p>
                         </div>
                     </div>
 
@@ -247,7 +247,7 @@ const MySubscription = () => {
                             onClick={() => window.location.assign('/dashboard/subscription/start')}
                             className="bg-shifa-green text-white px-6 py-3 rounded-2xl font-bold hover:brightness-95"
                         >
-                            {isRtl ? '7 دن کا مفت ٹرائل شروع کریں' : 'Start 7-day Free Trial'}
+                            {t('sub.startTrial')}
                         </button>
                         <p className="text-sm text-slate-500">{isRtl ? 'یا نیچے سے پلین منتخب کریں' : 'or select a plan below'}</p>
                     </div>

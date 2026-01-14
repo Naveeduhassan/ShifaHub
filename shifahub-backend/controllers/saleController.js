@@ -136,11 +136,11 @@ export const createSale = async (req, res) => {
         const user = await User.findById(userId);
 
         // Professional Snapshot: "Name (ID)" or "Name (Role)"
-        let salesmanEmployeeId = user?.name || 'Unknown';
+        let staffSnapshot = user?.name || 'Unknown';
         if (user?.employeeId) {
-            salesmanEmployeeId += ` (${user.employeeId})`;
+            staffSnapshot += ` (${user.employeeId})`;
         } else if (user?.role) {
-            salesmanEmployeeId += ` (${user.role.toUpperCase()})`;
+            staffSnapshot += ` (${user.role.toUpperCase()})`;
         }
 
         const sale = new Sale({
@@ -160,7 +160,8 @@ export const createSale = async (req, res) => {
             isSynced: true,
             customerId: customerId || null,
             createdBy: userId,
-            salesmanEmployeeId, // ✅ Store employeeId
+            salesmanEmployeeId: staffSnapshot,
+            salesmanName: user?.name || 'Unknown',
             invoiceNumber: `INV-${Date.now().toString().slice(-6)}-${Math.floor(Math.random() * 100)}`,
             doctorName,
             patientDetails,
@@ -455,220 +456,181 @@ export const cancelSale = async (req, res) => {
 export const generateInvoicePDF = async (req, res) => {
     try {
         const [sale, store] = await Promise.all([
-            Sale.findById(req.params.id),
+            Sale.findById(req.params.id)
+                .populate('storeId')
+                .populate('customerId'),
             Store.findById(req.user.storeId)
         ]);
 
-        if (!sale || sale.storeId.toString() !== req.user.storeId) {
+        if (!sale || sale.storeId._id.toString() !== req.user.storeId) {
             return res.status(404).json({ msg: 'Sale not found' });
         }
 
-        const doc = new PDFDocument({ margin: 40, size: 'A4' });
+        const doc = new PDFDocument({ margin: 30, size: 'A4' });
         const chunks = [];
         doc.on('data', chunk => chunks.push(chunk));
         doc.on('end', () => {
             res.setHeader('Content-Type', 'application/pdf');
-            res.setHeader('Content-Disposition', `inline; filename=invoice-${sale._id}.pdf`);
+            res.setHeader('Content-Disposition', `inline; filename=invoice-${sale.invoiceNumber || sale._id}.pdf`);
             res.send(Buffer.concat(chunks));
         });
 
-        // --- HEADER ---
-        doc.fontSize(24).font('Helvetica-Bold').text(store?.name || 'Medical Store', { align: 'center' });
-        doc.fontSize(10).font('Helvetica').text(store?.address || 'Address Not Available', { align: 'center' });
-        doc.text(`Phone: ${store?.phone || ''}`, { align: 'center' });
-        doc.moveDown(0.5);
+        // --- Reusable Layout Function ---
+        const drawInvoice = (startY, title) => {
+            let y = startY;
 
-        doc.moveTo(40, doc.y).lineTo(550, doc.y).strokeColor('#e2e8f0').stroke();
-        doc.moveDown(1);
+            // Header Box (Step 1)
+            doc.rect(30, y, 535, 65).fill('#f8fafc');
+            doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
+            doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || 'Main Bazar Timergara'}`, 40, y + 30);
+            doc.text(`Phone: ${store?.phone || '03XX-XXXXXXX'} | Drug License: ${store?.licenseNumber || 'DL-12345'} | NTN: ${store?.ntn || '1234567-8'}`, 40, y + 42);
 
-        // --- TITLE ---
-        if (sale.paymentStatus === 'Cancelled') {
-            doc.fontSize(18).font('Helvetica-Bold').fillColor('#ef4444').text('CANCELLED INVOICE', { align: 'center' });
-        } else {
-            doc.fontSize(18).font('Helvetica-Bold').fillColor('#0f172a').text('INVOICE', { align: 'center' });
-        }
+            // Title (Step 2)
+            doc.font('Helvetica-Bold').fontSize(12).fillColor('#1e293b').text('*** SALE INVOICE ***', 400, y + 10, { width: 150, align: 'right' });
+            doc.fontSize(10).fillColor('#64748b').text(title, 400, y + 25, { width: 150, align: 'right' });
+            y += 80;
 
-        doc.fillColor('#000000');
-        doc.moveDown(1);
+            // Info Grid (Step 3, 4, 5)
+            const col1 = 40;
+            const col2 = 220;
+            const col3 = 400;
 
-        // --- INFO COLUMNS (Left: Customer, Right: Invoice) ---
-        const yStart = doc.y;
+            doc.fontSize(8).fillColor('#94a3b8').font('Helvetica-Bold');
+            doc.text('BILL DETAILS', col1, y);
+            doc.text('CUSTOMER DETAILS', col2, y);
+            doc.text('STAFF DETAILS', col3, y);
 
-        // Left Column: Customer
-        doc.fontSize(10).font('Helvetica-Bold').text('Bill To:', 40, yStart);
-        doc.font('Helvetica').text(sale.customerName || 'Guest', 40, yStart + 15);
-        if (sale.customerPhone) doc.text(`Phone: ${sale.customerPhone}`, 40, yStart + 28);
-        if (sale.customerEmail) doc.text(`Email: ${sale.customerEmail}`, 40, yStart + 41);
+            y += 12;
+            doc.fontSize(9).fillColor('#1e293b').font('Helvetica');
+            // Step 3: Bill Details
+            doc.text(`Invoice No: S-${sale.invoiceNumber || sale._id.toString().slice(-6).toUpperCase()}`, col1, y);
+            doc.text(`Date: ${new Date(sale.createdAt).toLocaleDateString()}`, col1, y + 12);
+            doc.text(`Time: ${new Date(sale.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, col1, y + 24);
 
-        // Professional Context (Doctor/Patient) - Grouped with Customer
-        let profY = yStart + 60;
-        if (sale.doctorName || sale.patientDetails?.age || sale.paymentReference) {
-            doc.font('Helvetica-Bold').text('Professional Details:', 40, profY);
-            doc.font('Helvetica');
-            profY += 15;
-            if (sale.doctorName) { doc.text(`Prescribed By: ${sale.doctorName}`, 40, profY); profY += 13; }
+            // Step 4: Customer Details
+            doc.text(`Customer Name: ${sale.customerName || 'Guest'}`, col2, y);
+            doc.text(`Phone: ${sale.customerPhone || '03XX-XXXXXXX'}`, col2, y + 12);
+            if (sale.customerId) {
+                doc.text(`Customer ID: C-${sale.customerId._id?.toString().slice(-4).toUpperCase() || 'N/A'}`, col2, y + 24);
+            } else if (sale.doctorName) {
+                doc.font('Helvetica-Bold').text(`Doctor: ${sale.doctorName}`, col2, y + 24);
+                doc.font('Helvetica');
+            }
+
+            // Step 5: Staff Details
+            doc.text(`Served By: ${sale.salesmanName || 'Admin'}`, col3, y);
+            doc.text(`Staff ID: ${sale.salesmanEmployeeId || 'OWNER'}`, col3, y + 12);
             if (sale.patientDetails?.age || sale.patientDetails?.gender) {
-                doc.text(`Patient: ${sale.patientDetails.age || 'N/A'} yrs / ${sale.patientDetails.gender || 'N/A'}`, 40, profY);
-                profY += 13;
-            }
-            if (sale.paymentReference) { doc.text(`Ref: ${sale.paymentReference}`, 40, profY); }
-        }
-
-        // Right Column: Invoice Details
-        const rightColX = 350;
-        doc.font('Helvetica-Bold').text('Invoice Details:', rightColX, yStart);
-
-        doc.font('Helvetica').text('Invoice #:', rightColX, yStart + 15);
-        const invoiceNum = sale.invoiceNumber || `INV-${sale._id.toString().slice(-8).toUpperCase()}`;
-        doc.text(invoiceNum, rightColX + 70, yStart + 15);
-
-        doc.text('Date:', rightColX, yStart + 28);
-        doc.text(new Date(sale.createdAt).toLocaleDateString(), rightColX + 70, yStart + 28);
-
-        doc.text('Time:', rightColX, yStart + 41);
-        doc.text(new Date(sale.createdAt).toLocaleTimeString(), rightColX + 70, yStart + 41);
-
-        // --- Sold By (Enhanced) ---
-        doc.font('Helvetica-Bold').fillColor('#1e293b').text('Sold By:', rightColX, yStart + 54);
-        const soldBy = sale.salesmanEmployeeId || 'OWNER';
-        doc.font('Helvetica').text(soldBy, rightColX + 70, yStart + 54);
-        doc.fillColor('#000000');
-
-        doc.moveDown(5); // Ensure space after header section
-
-        // --- ITEMS TABLE ---
-        // Dynamically calculate start Y based on left column content if it's long
-        const tableTop = Math.max(doc.y + 20, profY + 30, 250);
-
-        // Table Header
-        doc.rect(40, tableTop, 515, 25).fill('#f1f5f9');
-        doc.fill('#0f172a').font('Helvetica-Bold').fontSize(9);
-        doc.text('Item Description', 50, tableTop + 8);
-        doc.text('Batch', 250, tableTop + 8);
-        doc.text('Qty', 320, tableTop + 8, { width: 50, align: 'center' });
-        doc.text('Price', 380, tableTop + 8, { width: 70, align: 'right' });
-        doc.text('Total', 470, tableTop + 8, { width: 70, align: 'right' });
-
-        let y = tableTop + 35;
-        doc.font('Helvetica').fontSize(9);
-
-        sale.items.forEach((item, i) => {
-            // Alternating row color
-            if (i % 2 !== 0) {
-                doc.rect(40, y - 5, 515, 20).fill('#f8fafc');
-                doc.fill('#000000');
+                const age = sale.patientDetails?.age ? `${sale.patientDetails.age}Y` : '';
+                const gender = sale.patientDetails?.gender || '';
+                doc.text(`Patient: ${age} ${gender}`, col3, y + 24);
+            } else {
+                doc.text(`Role: Cashier`, col3, y + 24);
             }
 
-            doc.text(item.name, 50, y, { width: 190 });
-            doc.text(item.batchNumber || '-', 250, y);
-            doc.text((item.quantity || 0).toString(), 320, y, { width: 50, align: 'center' });
-            doc.text((item.salePrice || 0).toFixed(2), 380, y, { width: 70, align: 'right' });
-            doc.text((item.total || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
-            y += 20;
-        });
+            y += 55;
 
-        // --- FOOTER TOTALS ---
-        y += 10;
-        doc.moveTo(40, y).lineTo(555, y).strokeColor('#e2e8f0').stroke();
-        y += 15;
+            // Items Table (Step 6)
+            doc.rect(30, y, 535, 20).fill('#1e293b');
+            doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(8);
+            doc.text('MEDICINE', 40, y + 6);
+            doc.text('BATCH', 180, y + 6);
+            doc.text('EXPIRY', 250, y + 6);
+            doc.text('QTY', 310, y + 6, { width: 30, align: 'center' });
+            doc.text('RATE', 350, y + 6, { width: 50, align: 'right' });
+            doc.text('DISC', 410, y + 6, { width: 40, align: 'right' });
+            doc.text('TOTAL', 460, y + 6, { width: 90, align: 'right' });
 
-        // Subtotal
-        doc.font('Helvetica').text('Subtotal:', 350, y, { width: 100, align: 'right' });
-        doc.text((sale.subtotal || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
-        y += 15;
+            y += 25;
+            doc.fillColor('#1e293b').font('Helvetica').fontSize(9);
+            sale.items.forEach((item, i) => {
+                if (i > 0) doc.moveTo(35, y - 2).lineTo(560, y - 2).strokeColor('#f1f5f9').stroke();
 
-        // Discount
-        if (sale.discountAmount > 0) {
-            doc.fillColor('#ef4444');
-            const discLabel = sale.discountPercentage > 0
-                ? `Discount (${sale.discountPercentage}%):`
-                : 'Discount:';
-            doc.text(discLabel, 350, y, { width: 100, align: 'right' });
-            doc.text(`-${(sale.discountAmount || 0).toFixed(2)}`, 470, y, { width: 70, align: 'right' });
-            doc.fillColor('#000000');
-            y += 15;
-        }
-
-        // Tax
-        if (sale.taxAmount > 0) {
-            doc.text('Tax:', 350, y, { width: 100, align: 'right' });
-            doc.text((sale.taxAmount || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
-            y += 15;
-        }
-
-        // Net Total (Big Box)
-        y += 5;
-        doc.rect(340, y, 215, 30).fill('#f8fafc');
-        doc.fill('#0f172a');
-        doc.font('Helvetica-Bold').fontSize(12);
-        doc.text('Net Total:', 355, y + 8, { width: 100, align: 'right' });
-        doc.text((sale.total || 0).toFixed(2), 470, y + 8, { width: 70, align: 'right' });
-        doc.font('Helvetica').fontSize(10);
-        y += 40;
-
-        // Paid & Change
-        doc.text('Paid:', 350, y, { width: 100, align: 'right' });
-        doc.text((sale.paidAmount || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
-        y += 15;
-
-        if (sale.changeDue > 0) {
-            doc.text('Change Due:', 350, y, { width: 100, align: 'right' });
-            doc.text((sale.changeDue || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
-        }
-
-        // Returns Section in PDF (if any)
-        if (sale.returns && sale.returns.length > 0) {
-            y += 30;
-            doc.font('Helvetica-Bold').fillColor('#ef4444').text('Refunds / Returns', 40, y);
-            doc.fillColor('#000000').font('Helvetica').fontSize(9);
-            y += 15;
-
-            // Header
-            doc.text('Date', 40, y);
-            doc.text('Item', 120, y);
-            doc.text('Reason', 250, y);
-            doc.text('Amount', 450, y, { align: 'right' });
-            doc.moveTo(40, y + 12).lineTo(550, y + 12).stroke();
-            y += 15;
-
-            let totalRefunded = 0;
-            sale.returns.forEach(ret => {
-                ret.items.forEach(item => {
-                    doc.text(new Date(ret.date).toLocaleDateString(), 40, y);
-                    doc.text(item.name, 120, y, { width: 120 });
-                    doc.text(ret.reason, 250, y, { width: 150 });
-                    doc.text(item.refundAmount.toFixed(2), 450, y, { align: 'right' });
-                    y += 15;
-                });
-                totalRefunded += ret.totalRefund;
+                doc.text(item.name, 40, y, { width: 135 });
+                doc.text(item.batchNumber, 180, y);
+                doc.text(item.expiry ? new Date(item.expiry).toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' }) : '-', 250, y);
+                doc.text(item.quantity.toString(), 310, y, { width: 30, align: 'center' });
+                doc.text(item.salePrice.toLocaleString(), 350, y, { width: 50, align: 'right' });
+                doc.text('0', 410, y, { width: 40, align: 'right' }); // Individual item discount if any
+                doc.text(item.total.toLocaleString(), 460, y, { width: 90, align: 'right' });
+                y += 18;
             });
+
+            // Bill Summary (Step 7)
             y += 5;
-            doc.font('Helvetica-Bold').text(`Total Refunded: ${totalRefunded.toFixed(2)}`, 40, y, { align: 'right', width: 440 });
-        }
+            doc.moveTo(350, y).lineTo(560, y).strokeColor('#1e293b').stroke();
+            y += 10;
 
-        // --- NOTES & FOOTER ---
-        if (sale.notes) {
-            y += 30;
-            doc.font('Helvetica-Oblique').fontSize(9).text(`Notes: ${sale.notes}`, 40, y);
-        }
+            const drawSummaryRow = (label, value, isBold = false) => {
+                if (isBold) doc.font('Helvetica-Bold');
+                else doc.font('Helvetica');
+                doc.text(label, 320, y, { width: 150, align: 'right' });
+                doc.text(value, 480, y, { width: 80, align: 'right' });
+                y += 15;
+            };
 
-        doc.fontSize(10).font('Helvetica');
-        doc.text('Thank you for your business!', 40, 750, { align: 'center', width: 515 });
+            drawSummaryRow('Sub Total:', sale.subtotal.toLocaleString());
+            if (sale.discountAmount > 0) {
+                const perc = sale.discountPercentage?.toFixed(2) || '0';
+                drawSummaryRow(`Discount (${perc}%):`, `-${sale.discountAmount.toLocaleString()}`);
+            }
+            drawSummaryRow('GST (if any):', (sale.taxAmount || 0).toLocaleString());
+            drawSummaryRow('Grand Total:', `PKR ${sale.total.toLocaleString()}`, true);
 
-        // Cancelled Stamp (Overlay)
-        if (sale.paymentStatus === 'Cancelled') {
-            doc.save();
-            doc.globalAlpha(0.3);
-            doc.fontSize(50).fillColor('red');
-            doc.rotate(-45, { origin: [300, 400] });
-            doc.text('CANCELLED', 150, 400, { align: 'center' });
-            doc.restore();
-        }
+            y += 2;
+            drawSummaryRow('Paid Amount:', `${sale.paidAmount.toLocaleString()}`);
+            const balance = Math.max(0, sale.total - sale.paidAmount);
+            if (balance > 0) {
+                doc.fillColor('#ef4444');
+                drawSummaryRow('Balance Due:', `PKR ${balance.toLocaleString()}`, true);
+                doc.fillColor('#1e293b');
+            }
+
+            // Payment Details (Step 8)
+            y = startY + 225 + (sale.items.length * 18) + 15; // Reset y relative to items and summary
+            // Safety: Ensure payment mode doesn't float too low if summary is long
+            // Actually let's use a fixed position relative to the end of summary if possible, or just space it out.
+
+            doc.fontSize(8).fillColor('#64748b').font('Helvetica-Bold').text('PAYMENT MODE:', 40, y);
+            doc.fontSize(9).fillColor('#1e293b').font('Helvetica');
+            const modes = ['Cash', 'Card', 'Online', 'Udhar'];
+            let modeY = y + 12;
+            modes.forEach(mode => {
+                let isSelected = false;
+                if (mode === 'Udhar') {
+                    isSelected = sale.paymentStatus === 'Credit';
+                } else {
+                    isSelected = sale.paymentMethod?.toLowerCase() === mode.toLowerCase() && sale.paymentStatus !== 'Credit';
+                }
+                doc.text(`[${isSelected ? 'X' : ' '}] ${mode}`, 40, modeY);
+                modeY += 12;
+            });
+
+            // Notes (Step 9)
+            doc.fontSize(8).fillColor('#64748b').font('Helvetica-Bold').text('NOTES:', 200, y - 45);
+            doc.fontSize(8).font('Helvetica-Oblique').text(sale.notes || 'Note: Medicines once sold cannot be returned without invoice.', 200, y - 33, { width: 140 });
+
+            // Footer (Step 11)
+            y += 10;
+            doc.fontSize(8).fillColor('#64748b').text('Thank You for Your Trust', 400, y - 5, { width: 160, align: 'right' });
+            doc.font('Helvetica-Bold').text('Powered by ShifaHub', 400, y + 5, { width: 160, align: 'right' });
+
+            return y + 25;
+        };
+
+        // Draw Copy 1 (Customer)
+        drawInvoice(30, 'CUSTOMER COPY');
+
+        // Perforation Line
+        doc.moveTo(30, 410).lineTo(565, 410).dash(5, { space: 5 }).strokeColor('#cbd5e1').stroke();
+
+        // Draw Copy 2 (Store)
+        drawInvoice(430, 'STORE RECORD COPY');
 
         doc.end();
     } catch (err) {
-        console.error('PDF Error:', err.message);
-        res.status(500).json({ msg: 'PDF generation failed' });
+        console.error('Sale PDF Error:', err);
+        res.status(500).json({ msg: 'Server error generating professional invoice' });
     }
 };
 

@@ -2,18 +2,24 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
-import { Mail, Phone, MapPin, Send, MessageCircle } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Mail, Phone, MapPin, Send, MessageCircle, CheckCircle2 } from 'lucide-react';
+
+import api from '../utils/axios';
 
 const Contact = () => {
     const { t } = useTranslation();
+    const navigate = useNavigate();
     const [formData, setFormData] = useState({
         name: '',
         email: '',
+        phone: '',
         subject: 'General Inquiry',
         message: ''
     });
     const [errors, setErrors] = useState({});
     const [isSubmitting, setIsSubmitting] = useState(false);
+    const [submitSuccess, setSubmitSuccess] = useState(false);
 
     const validate = () => {
         const newErrors = {};
@@ -29,16 +35,20 @@ const Contact = () => {
         return Object.keys(newErrors).length === 0;
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
         if (validate()) {
             setIsSubmitting(true);
-            // TODO: Send to backend
-            setTimeout(() => {
+            try {
+                await api.post('/super-admin/contact', formData);
+                setSubmitSuccess(true);
+                setFormData({ name: '', email: '', phone: '', subject: 'General Inquiry', message: '' });
+                setTimeout(() => setSubmitSuccess(false), 5000);
+            } catch (err) {
+                alert(err.response?.data?.msg || 'Failed to send message. Please try again.');
+            } finally {
                 setIsSubmitting(false);
-                alert('Message sent successfully!');
-                setFormData({ name: '', email: '', subject: 'General Inquiry', message: '' });
-            }, 1000);
+            }
         }
     };
 
@@ -118,6 +128,18 @@ const Contact = () => {
                                     </div>
 
                                     <div className="space-y-2">
+                                        <label className="text-sm font-black text-slate-400 uppercase tracking-widest ml-1">Phone Number (Optional)</label>
+                                        <input
+                                            type="text"
+                                            name="phone"
+                                            value={formData.phone}
+                                            onChange={handleChange}
+                                            className="w-full bg-slate-50 border border-transparent rounded-2xl px-6 py-4 focus:bg-white focus:border-shifa-blue/20 transition-all font-bold text-slate-900 outline-none"
+                                            placeholder="03XX-XXXXXXX"
+                                        />
+                                    </div>
+
+                                    <div className="space-y-2">
                                         <label className="text-sm font-black text-slate-400 uppercase tracking-widest ml-1">Message Subject</label>
                                         <select
                                             name="subject"
@@ -146,12 +168,23 @@ const Contact = () => {
                                         {errors.message && <p className="text-red-500 text-sm mt-1">{errors.message}</p>}
                                     </div>
 
+                                    {submitSuccess && (
+                                        <motion.div
+                                            initial={{ opacity: 0, y: 10 }}
+                                            animate={{ opacity: 1, y: 0 }}
+                                            className="p-4 bg-shifa-green/10 border border-shifa-green/20 text-shifa-green rounded-2xl font-bold flex items-center gap-3"
+                                        >
+                                            <CheckCircle2 className="w-5 h-5" />
+                                            Message sent successfully! We'll get back to you soon.
+                                        </motion.div>
+                                    )}
+
                                     <motion.button
                                         whileHover={{ scale: 1.02 }}
                                         whileTap={{ scale: 0.98 }}
                                         type="submit"
                                         disabled={isSubmitting}
-                                        className="w-full bg-slate-900 text-white py-6 rounded-3xl font-black text-lg uppercase tracking-widest shadow-xl shadow-slate-900/10 flex items-center justify-center gap-3"
+                                        className="w-full bg-slate-900 text-white py-6 rounded-3xl font-black text-lg uppercase tracking-widest shadow-xl shadow-slate-900/10 flex items-center justify-center gap-3 disabled:opacity-70"
                                     >
                                         {isSubmitting ? 'Sending...' : 'Send Message'}
                                         <Send className="w-6 h-6" />
@@ -178,7 +211,10 @@ const Contact = () => {
                                     </div>
                                 </div>
 
-                                <div className="bg-shifa-gradient p-10 rounded-[3rem] text-white overflow-hidden relative group cursor-pointer">
+                                <div
+                                    onClick={() => navigate('/#pricing')}
+                                    className="bg-shifa-gradient p-10 rounded-[3rem] text-white overflow-hidden relative group cursor-pointer"
+                                >
                                     <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700" />
                                     <svg className="w-10 h-10 mb-6 text-white/50" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
                                         <path strokeLinecap="round" strokeLinejoin="round" d="M8.228 9c.549-1.165 2.03-2 3.772-2 2.21 0 4 1.343 4 3 0 1.4-1.278 2.575-3.006 2.907-.542.104-.994.54-.994 1.093m0 3h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />

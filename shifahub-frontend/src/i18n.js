@@ -24,6 +24,8 @@ const resources = {
       loading: 'Loading...',
       noData: 'No data found',
       back: 'Back',
+      manageStore: 'Manage Store',
+      auditLogs: 'Audit Logs',
 
       // Nav/Sidebar
       dashboard: 'Dashboard',
@@ -42,8 +44,23 @@ const resources = {
       inventoryGroup: 'Sales & Inventory',
       notifications: 'Notifications',
       globalCatalog: 'Global Catalog',
+      stores: 'Pharmacies',
+      users: 'User Accounts',
+      subscriptions: 'Plan Management',
+      payments: 'Payment Records',
+      contacts: 'Support Inbox',
+      systemManagement: 'System Control',
       addCompany: 'Add Company',
       addGlobalMedicine: 'Add Global Medicine',
+      subscription: 'Subscription',
+      sub: {
+        active: 'Active',
+        gracePeriod: 'Grace Period',
+        expired: 'Expired',
+        blocked: 'Blocked',
+        trial: '1-Month Free Trial',
+        startTrial: 'Start 1-Month Free Trial'
+      },
 
       // Customer Pro UI
       totalDebt: 'Total Outstanding Debt',
@@ -196,6 +213,8 @@ const resources = {
       loading: 'لوڈ ہو رہا ہے...',
       noData: 'کوئی ڈیٹا نہیں ملا',
       back: 'واپس',
+      manageStore: 'اسٹور سنبھالیں',
+      auditLogs: 'آڈٹ لاگز',
 
       // Nav/Sidebar
       dashboard: 'ڈیش بورڈ',
@@ -214,8 +233,23 @@ const resources = {
       inventoryGroup: 'فروخت اور اسٹاک',
       notifications: 'اطلاعات',
       globalCatalog: 'عالمی کیٹلاگ',
+      stores: 'فارمیسی نیٹ ورک',
+      users: 'یوزرز مینجمنٹ',
+      subscriptions: 'پلان مینجمنٹ',
+      payments: 'ادائیگیوں کا ریکارڈ',
+      contacts: 'سپورٹ ان باکس',
+      systemManagement: 'سسٹم کنٹرول',
       addCompany: 'کمپنی شامل کریں',
       addGlobalMedicine: 'عالمی دوا شامل کریں',
+      subscription: 'سبسکرپشن',
+      sub: {
+        active: 'فعال',
+        gracePeriod: 'رعایتی مدت',
+        expired: 'میعاد ختم',
+        blocked: 'بلاک شدہ',
+        trial: '1 مہینہ مفت ٹرائل',
+        startTrial: '1 مہینہ مفت ٹرائل شروع کریں'
+      },
 
       // Customer Pro UI (Urdu)
       totalDebt: 'کل ادھار رقم',

@@ -2,11 +2,12 @@ import express from 'express';
 import checkPermission from '../middleware/checkPermission.js';
 import { processReturn, getReturns, generateReturnPDF } from '../controllers/returnController.js';
 import auth from '../middleware/auth.js';
+import tenant from '../middleware/tenant.js';
 
 const router = express.Router();
 
-// Apply auth middleware to all routes
-router.use(auth);
+// Apply auth & tenant middleware to all routes
+router.use(auth, tenant);
 
 // Post a new return
 router.post('/', checkPermission(['manage_sales', 'manage_medicines']), processReturn);

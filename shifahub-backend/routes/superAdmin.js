@@ -7,6 +7,9 @@ import {
     getSystemStats, getRecentActivity, setStoreBlocked,
     createGlobalCompany, getAllGlobalCompanies, createGlobalMedicine, getGlobalMedicinesByCompany, getAllGlobalMedicines
 } from '../controllers/superController.js';
+import {
+    submitContactForm, getAllMessages, replyToMessage, deleteMessage
+} from '../controllers/contactController.js';
 import auth from '../middleware/auth.js';
 import roleCheck from '../middleware/roleCheck.js';
 
@@ -29,11 +32,17 @@ router.delete('/users/:id', auth, roleCheck('superAdmin'), deleteUser);
 router.get('/stats', auth, roleCheck('superAdmin'), getSystemStats);
 router.get('/recent-activity', auth, roleCheck('superAdmin'), getRecentActivity);
 
-// Global Catalog Routes
+// Help & Contact Management
+router.post('/contact', submitContactForm); // Public submission
+router.get('/contacts', auth, roleCheck('superAdmin'), getAllMessages);
+router.put('/contacts/:id/reply', auth, roleCheck('superAdmin'), replyToMessage);
+router.delete('/contacts/:id', auth, roleCheck('superAdmin'), deleteMessage);
+
+// Global Catalog Management
 router.post('/catalog/companies', auth, roleCheck('superAdmin'), createGlobalCompany);
-router.get('/catalog/companies', auth, roleCheck('superAdmin', 'owner'), getAllGlobalCompanies);
+router.get('/catalog/companies', getAllGlobalCompanies); // Public access for store owners to import
 router.post('/catalog/medicines', auth, roleCheck('superAdmin'), createGlobalMedicine);
-router.get('/catalog/medicines', auth, roleCheck('superAdmin', 'owner'), getAllGlobalMedicines);
-router.get('/catalog/companies/:companyId/medicines', auth, roleCheck('superAdmin', 'owner'), getGlobalMedicinesByCompany);
+router.get('/catalog/medicines', getAllGlobalMedicines);
+router.get('/catalog/companies/:companyId/medicines', getGlobalMedicinesByCompany);
 
 export default router;

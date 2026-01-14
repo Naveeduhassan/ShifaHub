@@ -34,7 +34,11 @@ const NotificationSchema = new mongoose.Schema({
       'grace_period_started',
       'subscription-blocked',
       'subscription',
-      'welcome'
+      'welcome',
+      'trial-reminder',
+      'trial_reminder',
+      'trial-ended',
+      'trial_ended'
     ],
     required: true
   },
@@ -57,7 +61,7 @@ const NotificationSchema = new mongoose.Schema({
   },
   severity: {
     type: String,
-    enum: ['info', 'warning', 'error'],
+    enum: ['info', 'warning', 'error', 'critical'],
     default: 'info'
   },
   createdAt: {

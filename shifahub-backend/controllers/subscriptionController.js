@@ -67,6 +67,29 @@ export const updatePlan = async (req, res) => {
     }
 };
 
+export const deletePlan = async (req, res) => {
+    const { id } = req.params;
+
+    try {
+        const plan = await SubscriptionPlan.findById(id);
+        if (!plan) {
+            return res.status(404).json({ msg: 'Plan not found' });
+        }
+
+        // Check if any active subscriptions are using this plan (optional safety)
+        const activeUsage = await Subscription.findOne({ planId: id, status: 'active' });
+        if (activeUsage) {
+            return res.status(400).json({ msg: 'Cannot delete plan: active subscriptions are currently using it' });
+        }
+
+        await SubscriptionPlan.findByIdAndDelete(id);
+        res.json({ msg: 'Plan deleted successfully' });
+    } catch (err) {
+        console.error('Delete Plan Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
 // ✅ NEW: Super Admin - Update Subscription
 export const updateSubscription = async (req, res) => {
     const { id } = req.params;
@@ -298,9 +321,9 @@ export const startTrial = async (req, res) => {
             isBlocked: false
         });
 
-        // Set trial dates on both user and store
+        // Set trial dates on both user and store - Now 30 Days (1 Month)
         const startDate = new Date();
-        const endDate = new Date(startDate.getTime() + 7 * 24 * 60 * 60 * 1000);
+        const endDate = new Date(startDate.getTime() + 30 * 24 * 60 * 60 * 1000);
 
         store.subscriptionExpiryDate = endDate;
         await store.save();
@@ -595,7 +618,7 @@ export const deleteSubscription = async (req, res) => {
 
 // Validation middleware
 export const validatePlan = [
-    body('name').isIn(['Standard Plan', 'Professional Plan', 'Enterprise Plan']).withMessage('Invalid plan name'),
+    body('name').notEmpty().withMessage('Plan name is required'),
     body('duration').isInt({ min: 1 }).withMessage('Duration must be at least 1 day'),
     body('durationType').isIn(['monthly', '3-months', '6-months', 'yearly']).withMessage('Invalid duration type'),
     body('price').isFloat({ min: 0 }).withMessage('Price must be a positive number')

@@ -45,42 +45,46 @@ const StartTrial = () => {
             <div className="w-20 h-20 bg-linear-to-br from-shifa-blue to-shifa-green rounded-3xl flex items-center justify-center mb-4 shadow-xl shadow-shifa-blue/20">
               <img src="/src/assets/logo.jpeg" alt="Logo" className="w-14 h-14 rounded-2xl" />
             </div>
-            <h1 className="text-3xl font-black text-slate-800 tracking-tight">Start your 7-day free trial</h1>
-            <p className="text-slate-500 mt-2 font-medium text-center">Provide your store details to continue</p>
+            <h1 className="text-3xl font-black text-slate-800 tracking-tight">
+              {isRtl ? '1 مہینہ مفت ٹرائل شروع کریں' : 'Start your 1-Month free trial'}
+            </h1>
+            <p className="text-slate-500 mt-2 font-medium text-center">
+              {isRtl ? 'جاری رکھنے کے لیے اپنے اسٹور کی تفصیلات فراہم کریں' : 'Provide your store details to continue'}
+            </p>
           </div>
 
           {error && <div className="bg-red-50 border border-red-100 text-red-600 p-3 rounded-2xl mb-4 text-sm font-semibold">{error}</div>}
 
           <form onSubmit={handleStart} className="space-y-6">
             <div className="space-y-2">
-              <label className="text-slate-700 text-sm font-bold">Store Name</label>
+              <label className="text-slate-700 text-sm font-bold">{isRtl ? 'اسٹور کا نام' : 'Store Name'}</label>
               <div className="relative group">
-                <Mail className={`absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400`} />
-                <input value={name} onChange={(e) => setName(e.target.value)} required className="pl-12 pr-6 py-4 w-full bg-slate-50 border border-slate-100 rounded-2xl text-slate-800" placeholder="My Pharmacy" />
+                <Mail className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400`} />
+                <input value={name} onChange={(e) => setName(e.target.value)} required className={`${isRtl ? 'pr-12 pl-6' : 'pl-12 pr-6'} py-4 w-full bg-slate-50 border border-slate-100 rounded-2xl text-slate-800`} placeholder={isRtl ? 'میری فارمیسی' : 'My Pharmacy'} />
               </div>
             </div>
 
             <div className="space-y-2">
-              <label className="text-slate-700 text-sm font-bold">Address</label>
+              <label className="text-slate-700 text-sm font-bold">{isRtl ? 'پتہ' : 'Address'}</label>
               <div className="relative group">
-                <MapPin className={`absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400`} />
-                <input value={address} onChange={(e) => setAddress(e.target.value)} required className="pl-12 pr-6 py-4 w-full bg-slate-50 border border-slate-100 rounded-2xl text-slate-800" placeholder="123 Main St, City" />
+                <MapPin className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400`} />
+                <input value={address} onChange={(e) => setAddress(e.target.value)} required className={`${isRtl ? 'pr-12 pl-6' : 'pl-12 pr-6'} py-4 w-full bg-slate-50 border border-slate-100 rounded-2xl text-slate-800`} placeholder={isRtl ? 'لاہور، پاکستان' : '123 Main St, City'} />
               </div>
             </div>
 
             <div className="space-y-2">
-              <label className="text-slate-700 text-sm font-bold">Phone</label>
+              <label className="text-slate-700 text-sm font-bold">{isRtl ? 'فون' : 'Phone'}</label>
               <div className="relative group">
-                <Phone className={`absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400`} />
-                <input value={phone} onChange={(e) => setPhone(e.target.value)} required className="pl-12 pr-6 py-4 w-full bg-slate-50 border border-slate-100 rounded-2xl text-slate-800" placeholder="03xx-xxxxxxx" />
+                <Phone className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400`} />
+                <input value={phone} onChange={(e) => setPhone(e.target.value)} required className={`${isRtl ? 'pr-12 pl-6' : 'pl-12 pr-6'} py-4 w-full bg-slate-50 border border-slate-100 rounded-2xl text-slate-800`} placeholder="03xx-xxxxxxx" />
               </div>
             </div>
 
             <motion.button whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }} type="submit" disabled={loading} className="w-full bg-slate-900 group text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-slate-800 transition-all shadow-xl disabled:opacity-70">
               {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : (
                 <>
-                  Start Free Trial
-                  <ArrowRight className="w-5 h-5" />
+                  {isRtl ? 'ٹرائل شروع کریں' : 'Start Free Trial'}
+                  <ArrowRight className={`${isRtl ? 'rotate-180' : ''} w-5 h-5`} />
                 </>
               )}
             </motion.button>

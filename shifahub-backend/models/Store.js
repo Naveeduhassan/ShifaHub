@@ -16,6 +16,7 @@ const StoreSchema = new mongoose.Schema({
     required: [true, 'Phone number is required'],
     match: [/^[+]?[0-9]{10,15}$/, 'Please enter a valid phone number'],
   },
+  licenseNumber: { type: String, default: '' },
   ownerId: {
     type: mongoose.Schema.Types.ObjectId,
     ref: 'User',

@@ -5,7 +5,7 @@ const SubscriptionPlanSchema = new mongoose.Schema({
     name: {
         type: String,
         required: [true, 'Plan name is required'],
-        enum: ['Standard Plan', 'Professional Plan', 'Enterprise Plan'],
+        trim: true,
         unique: true
     },
     duration: {

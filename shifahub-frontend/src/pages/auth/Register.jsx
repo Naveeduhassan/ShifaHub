@@ -61,7 +61,11 @@ const Register = () => {
             <h1 className="text-3xl font-black text-slate-800 tracking-tight">
               {t ? t('shifa') : 'Shifa'}<span className="text-shifa-green text-2xl font-bold ml-1">{t ? t('hub') : 'Hub'}</span>
             </h1>
-            <p className="text-slate-500 mt-2 font-medium text-center">{step === 1 ? 'Create an account — 7-day free trial.' : `Enter the verification code sent to ${email}`}</p>
+            <p className="text-slate-500 mt-2 font-medium text-center">
+              {step === 1
+                ? (isRtl ? 'اکاؤنٹ بنائیں — 1 مہینہ مفت ٹرائل۔' : 'Create an account — 1-Month free trial.')
+                : `Enter the verification code sent to ${email}`}
+            </p>
           </div>
 
           <AnimatePresence>

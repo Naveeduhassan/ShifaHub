@@ -32,7 +32,7 @@ export const protect = async (req, res, next) => {
       }
       // Allow access for 'active', 'grace_period', 'trial'
     } else {
-      // Users without a store have a 7-day trial assigned at registration
+      // Users without a store have a 1-Month free trial assigned at registration
       const user = await User.findById(decoded.id);
       if (!user) return res.status(403).json({ msg: 'User not found' });
       if (user.trialEnd && new Date() > user.trialEnd) {

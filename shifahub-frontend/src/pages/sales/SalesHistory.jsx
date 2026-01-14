@@ -9,12 +9,13 @@ import {
     Calendar,
     ChevronDown,
     ChevronUp,
-    Download
+    Download,
+    Printer
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../../utils/axios';
 
-const SalesHistory = ({ isRtl }) => {
+const SalesHistory = ({ isRtl, onPrint }) => {
     const [searchTerm, setSearchTerm] = useState('');
     const [page, setPage] = useState(1);
     const [expandedSaleId, setExpandedSaleId] = useState(null);
@@ -277,7 +278,16 @@ const SalesHistory = ({ isRtl }) => {
                                                         >
                                                             <RotateCcw className="w-4 h-4" /> Return Items
                                                         </button>
-                                                        {/* Invoice download would go here */}
+
+                                                        {/* Thermal Print Button */}
+                                                        <button
+                                                            onClick={() => onPrint?.(sale)}
+                                                            className="p-3 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-2xl transition-all"
+                                                            title="Thermal Print"
+                                                        >
+                                                            <Printer className="w-5 h-5" />
+                                                        </button>
+
                                                         <button
                                                             onClick={() => handleDownloadInvoice(sale._id)}
                                                             className="flex-1 bg-shifa-blue hover:bg-blue-600 text-white py-3 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all shadow-lg shadow-blue-200"

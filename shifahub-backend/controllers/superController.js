@@ -4,6 +4,8 @@ import User from '../models/User.js';
 import Sale from '../models/Sale.js';
 import GlobalCompany from '../models/GlobalCompany.js';
 import GlobalMedicine from '../models/GlobalMedicine.js';
+import { sendEmail, getTemplate } from '../services/emailService.js';
+import { createNotification } from '../services/notificationService.js';
 
 // Create New Store + Owner Account
 export const createStore = async (req, res) => {
@@ -398,3 +400,4 @@ export const getAllGlobalMedicines = async (req, res) => {
     res.status(500).json({ msg: 'Server error' });
   }
 };
+

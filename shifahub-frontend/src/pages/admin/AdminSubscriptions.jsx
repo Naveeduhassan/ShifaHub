@@ -21,13 +21,36 @@ import api from '../../utils/axios';
 const AdminSubscriptions = () => {
     const queryClient = useQueryClient();
     const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+    const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
     const [editingPlan, setEditingPlan] = useState(null);
+    const [newPlan, setNewPlan] = useState({
+        name: '',
+        price: 10000,
+        duration: 30,
+        durationType: 'monthly',
+        maxStaff: 3,
+        maxMedicines: 5000,
+        features: ['POS & Billing', 'Inventory'],
+        isActive: true
+    });
 
     const { data: plansData, isLoading } = useQuery({
         queryKey: ['admin-plans'],
         queryFn: async () => {
             const res = await api.get('/subscription/plans/all');
             return res.data;
+        }
+    });
+
+    const createMutation = useMutation({
+        mutationFn: (plan) => api.post('/subscription/plans', plan),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['admin-plans'] });
+            setIsCreateModalOpen(false);
+            setNewPlan({
+                name: '', price: 10000, duration: 30, durationType: 'monthly',
+                maxStaff: 3, maxMedicines: 5000, features: ['POS & Billing', 'Inventory'], isActive: true
+            });
         }
     });
 
@@ -39,9 +62,21 @@ const AdminSubscriptions = () => {
         }
     });
 
+    const deleteMutation = useMutation({
+        mutationFn: (id) => api.delete(`/subscription/plans/${id}`),
+        onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin-plans'] }),
+        onError: (err) => alert(err.response?.data?.msg || 'Error deleting plan')
+    });
+
     const handleEdit = (plan) => {
         setEditingPlan({ ...plan });
         setIsEditModalOpen(true);
+    };
+
+    const handleDelete = (id) => {
+        if (window.confirm('Are you sure you want to delete this plan? This cannot be undone if stores are linked.')) {
+            deleteMutation.mutate(id);
+        }
     };
 
     const handleSave = (e) => {
@@ -49,17 +84,19 @@ const AdminSubscriptions = () => {
         updateMutation.mutate(editingPlan);
     };
 
-    const getPlanIcon = (name) => {
-        if (name.includes('Standard')) return <Zap className="w-8 h-8 text-blue-500" />;
-        if (name.includes('Professional')) return <Shield className="w-8 h-8 text-purple-500" />;
-        if (name.includes('Enterprise')) return <Crown className="w-8 h-8 text-amber-500" />;
+    const getPlanIcon = (name = '') => {
+        const n = name.toLowerCase();
+        if (n.includes('standard')) return <Zap className="w-8 h-8 text-blue-500" />;
+        if (n.includes('professional') || n.includes('pro')) return <Shield className="w-8 h-8 text-purple-500" />;
+        if (n.includes('enterprise') || n.includes('elite')) return <Crown className="w-8 h-8 text-amber-500" />;
         return <Package className="w-8 h-8 text-slate-500" />;
     };
 
-    const getPlanBg = (name) => {
-        if (name.includes('Standard')) return 'from-blue-50 to-indigo-50 border-blue-100';
-        if (name.includes('Professional')) return 'from-purple-50 to-fuchsia-50 border-purple-100';
-        if (name.includes('Enterprise')) return 'from-amber-50 to-orange-50 border-amber-100';
+    const getPlanBg = (name = '') => {
+        const n = name.toLowerCase();
+        if (n.includes('standard')) return 'from-blue-50 to-indigo-50 border-blue-100';
+        if (n.includes('professional') || n.includes('pro')) return 'from-purple-50 to-fuchsia-50 border-purple-100';
+        if (n.includes('enterprise') || n.includes('elite')) return 'from-amber-50 to-orange-50 border-amber-100';
         return 'from-slate-50 to-slate-100 border-slate-200';
     };
 
@@ -76,6 +113,15 @@ const AdminSubscriptions = () => {
                     <h1 className="text-4xl font-black text-slate-900 tracking-tight">Subscription Architecture</h1>
                     <p className="text-slate-500 font-medium mt-1">Configure pricing tiers, features and platform limits.</p>
                 </div>
+                <motion.button
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => setIsCreateModalOpen(true)}
+                    className="flex items-center gap-2 px-6 py-4 bg-slate-900 text-white rounded-3xl font-black shadow-xl shadow-slate-900/10 hover:bg-slate-800 transition-all"
+                >
+                    <Plus className="w-5 h-5" />
+                    Forge New Plan
+                </motion.button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
@@ -95,12 +141,20 @@ const AdminSubscriptions = () => {
                             <div className="p-4 bg-white rounded-2xl shadow-sm">
                                 {getPlanIcon(plan.name)}
                             </div>
-                            <button
-                                onClick={() => handleEdit(plan)}
-                                className="p-3 bg-white/80 hover:bg-white text-slate-500 hover:text-shifa-blue rounded-xl transition-all shadow-sm border border-transparent hover:border-slate-200"
-                            >
-                                <Settings2 className="w-5 h-5" />
-                            </button>
+                            <div className="flex gap-2">
+                                <button
+                                    onClick={() => handleEdit(plan)}
+                                    className="p-3 bg-white/80 hover:bg-white text-slate-500 hover:text-shifa-blue rounded-xl transition-all shadow-sm border border-transparent hover:border-slate-200"
+                                >
+                                    <Settings2 className="w-5 h-5" />
+                                </button>
+                                <button
+                                    onClick={() => handleDelete(plan._id)}
+                                    className="p-3 bg-white/80 hover:bg-red-50 text-slate-300 hover:text-red-500 rounded-xl transition-all shadow-sm border border-transparent"
+                                >
+                                    <Trash2 className="w-5 h-5" />
+                                </button>
+                            </div>
                         </div>
 
                         <h3 className="text-2xl font-black text-slate-900 mb-2">{plan.name}</h3>
@@ -141,14 +195,18 @@ const AdminSubscriptions = () => {
                     </motion.div>
                 ))}
 
-                {/* Coming Soon / Add New Placeholder */}
-                <div className="border-4 border-dashed border-slate-100 rounded-[2.5rem] p-8 flex flex-col items-center justify-center text-center group cursor-not-allowed">
-                    <div className="w-16 h-16 bg-slate-50 rounded-2xl flex items-center justify-center mb-4 group-hover:scale-110 transition-transform">
-                        <Plus className="w-8 h-8 text-slate-300" />
+                {/* Add New Plan Card */}
+                <motion.div
+                    whileHover={{ y: -5 }}
+                    onClick={() => setIsCreateModalOpen(true)}
+                    className="border-4 border-dashed border-slate-100 rounded-[2.5rem] p-8 flex flex-col items-center justify-center text-center group cursor-pointer hover:border-shifa-blue/30 transition-all bg-slate-50/30"
+                >
+                    <div className="w-20 h-20 bg-white rounded-3xl flex items-center justify-center mb-6 shadow-sm group-hover:scale-110 group-hover:bg-shifa-blue group-hover:text-white transition-all">
+                        <Plus className="w-10 h-10 text-slate-300 group-hover:text-white" />
                     </div>
-                    <h4 className="font-black text-slate-400 capitalize">Custom Plan</h4>
-                    <p className="text-xs text-slate-300 font-bold mt-1">Add dynamic plan builder soon</p>
-                </div>
+                    <h4 className="text-xl font-black text-slate-900 group-hover:text-shifa-blue transition-colors">Create Service Tier</h4>
+                    <p className="text-sm text-slate-400 font-bold mt-2 max-w-[200px]">Define new pricing, limits, and market features</p>
+                </motion.div>
             </div>
 
             {/* Edit Modal */}
@@ -172,6 +230,16 @@ const AdminSubscriptions = () => {
                             </div>
 
                             <form onSubmit={handleSave} className="p-10 space-y-6">
+                                <div className="space-y-2">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Plan Name</label>
+                                    <input
+                                        type="text"
+                                        value={editingPlan.name}
+                                        onChange={(e) => setEditingPlan({ ...editingPlan, name: e.target.value })}
+                                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue outline-none transition-all font-black"
+                                    />
+                                </div>
+
                                 <div className="grid grid-cols-2 gap-6">
                                     <div className="space-y-2">
                                         <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Plan Price (PKR)</label>
@@ -194,32 +262,43 @@ const AdminSubscriptions = () => {
                                 </div>
 
                                 <div className="space-y-2">
-                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Medicine Limit</label>
-                                    <input
-                                        type="number"
-                                        value={editingPlan.maxMedicines}
-                                        onChange={(e) => setEditingPlan({ ...editingPlan, maxMedicines: parseInt(e.target.value) })}
-                                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue outline-none transition-all font-black"
+                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Features (Comma separated)</label>
+                                    <textarea
+                                        value={editingPlan.features.join(', ')}
+                                        onChange={(e) => setEditingPlan({ ...editingPlan, features: e.target.value.split(',').map(f => f.trim()).filter(f => f !== '') })}
+                                        rows="3"
+                                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue outline-none transition-all font-bold text-sm"
                                     />
                                 </div>
 
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Visible Status</label>
-                                    <div className="flex gap-4">
-                                        <button
-                                            type="button"
-                                            onClick={() => setEditingPlan({ ...editingPlan, isActive: true })}
-                                            className={`flex-1 py-4 rounded-2xl font-black transition-all border-2 ${editingPlan.isActive ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-slate-400 border-slate-100'}`}
-                                        >
-                                            Active
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={() => setEditingPlan({ ...editingPlan, isActive: false })}
-                                            className={`flex-1 py-4 rounded-2xl font-black transition-all border-2 ${!editingPlan.isActive ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-400 border-slate-100'}`}
-                                        >
-                                            Draft
-                                        </button>
+                                <div className="grid grid-cols-2 gap-6">
+                                    <div className="space-y-2">
+                                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Medicine Limit</label>
+                                        <input
+                                            type="number"
+                                            value={editingPlan.maxMedicines}
+                                            onChange={(e) => setEditingPlan({ ...editingPlan, maxMedicines: parseInt(e.target.value) })}
+                                            className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue outline-none transition-all font-black text-sm"
+                                        />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Visible Status</label>
+                                        <div className="flex gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => setEditingPlan({ ...editingPlan, isActive: true })}
+                                                className={`flex-1 py-4 text-xs rounded-xl font-black transition-all border-2 ${editingPlan.isActive ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-slate-400 border-slate-100'}`}
+                                            >
+                                                Active
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setEditingPlan({ ...editingPlan, isActive: false })}
+                                                className={`flex-1 py-4 text-xs rounded-xl font-black transition-all border-2 ${!editingPlan.isActive ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-400 border-slate-100'}`}
+                                            >
+                                                Draft
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
 
@@ -230,6 +309,120 @@ const AdminSubscriptions = () => {
                                         className="w-full bg-shifa-blue text-white font-black py-5 rounded-[1.5rem] hover:bg-blue-700 transition-all shadow-xl shadow-blue-500/20 active:scale-95 disabled:opacity-50"
                                     >
                                         {updateMutation.isPending ? 'Propagating Changes...' : 'Save Configuration'}
+                                    </button>
+                                </div>
+                            </form>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
+
+            {/* Create Modal */}
+            <AnimatePresence>
+                {isCreateModalOpen && (
+                    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md">
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.9, y: 20 }}
+                            className="bg-white rounded-[3rem] shadow-2xl w-full max-w-xl overflow-hidden"
+                        >
+                            <div className="p-10 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
+                                <div>
+                                    <h2 className="text-3xl font-black text-slate-900 tracking-tight">Forge New Tier</h2>
+                                    <p className="text-slate-500 font-bold mt-1">Define pricing and market capabilities</p>
+                                </div>
+                                <button onClick={() => setIsCreateModalOpen(false)} className="p-3 bg-white hover:bg-slate-50 rounded-2xl shadow-sm border border-slate-200 transition-all">
+                                    <X className="w-6 h-6 text-slate-400" />
+                                </button>
+                            </div>
+
+                            <form onSubmit={(e) => { e.preventDefault(); createMutation.mutate(newPlan); }} className="p-10 space-y-6 max-h-[70vh] overflow-y-auto custom-scrollbar">
+                                <div className="space-y-2">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Plan Name</label>
+                                    <input
+                                        type="text"
+                                        placeholder="e.g. Standard Plan"
+                                        value={newPlan.name}
+                                        onChange={(e) => setNewPlan({ ...newPlan, name: e.target.value })}
+                                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue outline-none transition-all font-black text-lg"
+                                        required
+                                    />
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-6">
+                                    <div className="space-y-2">
+                                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Price (PKR)</label>
+                                        <input
+                                            type="number"
+                                            value={newPlan.price}
+                                            onChange={(e) => setNewPlan({ ...newPlan, price: parseInt(e.target.value) })}
+                                            className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue outline-none transition-all font-black"
+                                            required
+                                        />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Staff Limit</label>
+                                        <input
+                                            type="number"
+                                            value={newPlan.maxStaff}
+                                            onChange={(e) => setNewPlan({ ...newPlan, maxStaff: parseInt(e.target.value) })}
+                                            className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue outline-none transition-all font-black"
+                                            required
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="space-y-2">
+                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Features (Comma separated)</label>
+                                    <textarea
+                                        placeholder="POS Billing, Inventory, Reports..."
+                                        value={newPlan.features.join(', ')}
+                                        onChange={(e) => setNewPlan({ ...newPlan, features: e.target.value.split(',').map(f => f.trim()).filter(f => f !== '') })}
+                                        rows="3"
+                                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue outline-none transition-all font-bold text-sm"
+                                    />
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-6">
+                                    <div className="space-y-2">
+                                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Medicine Limit</label>
+                                        <input
+                                            type="number"
+                                            value={newPlan.maxMedicines}
+                                            onChange={(e) => setNewPlan({ ...newPlan, maxMedicines: parseInt(e.target.value) })}
+                                            className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue outline-none transition-all font-black"
+                                            required
+                                        />
+                                    </div>
+                                    <div className="space-y-2">
+                                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Status</label>
+                                        <div className="flex gap-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => setNewPlan({ ...newPlan, isActive: true })}
+                                                className={`flex-1 py-4 text-xs rounded-xl font-black transition-all border-2 ${newPlan.isActive ? 'bg-emerald-500 text-white border-emerald-500' : 'bg-white text-slate-400 border-slate-100'}`}
+                                            >
+                                                Active
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => setNewPlan({ ...newPlan, isActive: false })}
+                                                className={`flex-1 py-4 text-xs rounded-xl font-black transition-all border-2 ${!newPlan.isActive ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-400 border-slate-100'}`}
+                                            >
+                                                Draft
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="pt-6">
+                                    <button
+                                        type="submit"
+                                        disabled={createMutation.isPending}
+                                        className="w-full bg-slate-900 text-white font-black py-5 rounded-[1.5rem] hover:bg-slate-800 transition-all shadow-xl shadow-slate-900/10 active:scale-95 disabled:opacity-50"
+                                    >
+                                        {createMutation.isPending ? 'Constructing Tier...' : 'Harden Plan'}
                                     </button>
                                 </div>
                             </form>

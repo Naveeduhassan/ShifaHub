@@ -8,20 +8,14 @@ import {
     Plus,
     Search,
     Phone,
-    MapPin,
-    ChevronRight,
     Edit2,
     Trash2,
     Package,
-    CheckCircle2,
     AlertCircle,
     X,
     Building2,
-    History,
+    Banknote,
     Briefcase,
-    ExternalLink,
-    Mail,
-    FileBarChart
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';

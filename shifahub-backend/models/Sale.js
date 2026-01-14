@@ -71,6 +71,7 @@ const SaleSchema = new mongoose.Schema({
     required: true,
   },
   salesmanEmployeeId: { type: String }, // Snapshot of Staff ID (e.g. S-001)
+  salesmanName: { type: String }, // Snapshot of Staff Name
   createdAt: { type: Date, default: Date.now },
 });
 

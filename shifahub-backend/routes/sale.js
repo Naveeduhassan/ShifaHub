@@ -22,6 +22,8 @@ router.route('/:id')
 
 router.post('/:id/cancel', checkPermission('manage_sales'), cancelSale);
 
+router.post('/:id/return', checkPermission('manage_sales'), returnSale);
+
 router.get('/:id/pdf', checkPermission('manage_sales'), generateInvoicePDF);
 
 export default router;

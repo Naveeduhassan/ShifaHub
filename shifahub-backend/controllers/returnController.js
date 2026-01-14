@@ -8,22 +8,30 @@ import PDFDocument from 'pdfkit';
 
 // ✅ Process a Return
 export const processReturn = async (req, res) => {
-    const { invoiceNumber, items, reason, refundMethod } = req.body;
+    const { invoiceNumber, items, reason, refundMethod, manualRefundAmount, returnType = 'Cash Return' } = req.body;
     const { storeId, id: userId } = req.user;
 
     try {
         // 1. Find Original Sale
-        const sale = await Sale.findOne({ invoiceNumber, storeId });
+        const sale = await Sale.findOne({ invoiceNumber, storeId }).populate('customerId');
         if (!sale) {
             return res.status(404).json({ msg: 'Original Invoice not found' });
         }
 
-        // 2. Fetch Staff Details
+        // 2. Prevent return if any return record already exists (Strict Policy)
+        if (sale.returns && sale.returns.length > 0) {
+            return res.status(400).json({ msg: 'A return has already been processed for this invoice. Multiple return sessions are not allowed.' });
+        }
+
+        // 3. Fetch Staff Details
         const staff = await User.findById(userId);
 
-        // 3. Process Items & Update Stock
-        let totalRefund = 0;
+        // 4. Process Items & Update Stock
+        let totalGrossRefund = 0;
         const returnItems = [];
+
+        // Original Discount Percentage for pro-rated calculation
+        const discountPercent = sale.discountPercentage || 0;
 
         for (const item of items) {
             // Verify item was in original sale
@@ -36,20 +44,29 @@ export const processReturn = async (req, res) => {
                 throw new Error(`Item ${item.name} (Batch: ${item.batchNumber}) was not in this invoice`);
             }
 
-            if (item.quantity > soldItem.quantity) {
-                throw new Error(`Cannot return more than sold quantity for ${item.name}`);
+            // Calculate max returnable (already protected by sale.returns check above, but keeping for safety)
+            const previouslyReturned = 0; // Since we check sale.returns.length above
+            const maxReturnable = soldItem.quantity - previouslyReturned;
+
+            if (item.quantity > maxReturnable) {
+                throw new Error(`Cannot return ${item.quantity} of ${item.name}. Only ${maxReturnable} remaining returnable.`);
             }
 
-            const itemRefund = item.quantity * soldItem.salePrice;
-            totalRefund += itemRefund;
+            const itemGrossValue = item.quantity * soldItem.salePrice;
+            totalGrossRefund += itemGrossValue;
+
+            // Fetch medicine for expiry info
+            const medicine = await Medicine.findOne({ _id: item.medicineId, storeId });
+            const batchInfo = medicine?.batches.find(b => b.batchNumber === item.batchNumber);
 
             returnItems.push({
                 medicineId: item.medicineId,
                 name: item.name,
                 batchNumber: item.batchNumber,
+                expiryDate: batchInfo?.expiry, // Pro Audit
                 quantity: item.quantity,
                 unitPrice: soldItem.salePrice,
-                subtotal: itemRefund,
+                subtotal: itemGrossValue,
                 condition: item.condition
             });
 
@@ -59,67 +76,121 @@ export const processReturn = async (req, res) => {
                     { _id: item.medicineId, 'batches.batchNumber': item.batchNumber },
                     { $inc: { 'batches.$.quantity': item.quantity, totalStock: item.quantity } }
                 );
-            } else {
-                // If damaged/expired, do NOT add to active stock. 
-                // Ideally move to separate 'ExpiredStock' collection or flag batch.
-                // For now, we just log it (or could add to a 'waste' field in Medicine).
-                console.log(`Item ${item.name} mark as ${item.condition}. Not added to active inventory.`);
             }
         }
 
-        // 4. Create Return Record
+        // Pro-rated Net Refund Calculation
+        const totalDiscountOnReturn = (totalGrossRefund * discountPercent) / 100;
+        const totalNetValue = totalGrossRefund - totalDiscountOnReturn;
+
+        const actualCashRefund = (manualRefundAmount !== undefined && manualRefundAmount !== '')
+            ? Number(manualRefundAmount)
+            : (returnType === 'Cash Return' ? totalNetValue : 0);
+
+        // 5. Create Return Record
         const newReturn = new Return({
             storeId,
             originalSaleId: sale._id,
             originalInvoiceNumber: sale.invoiceNumber,
+            customerName: sale.customerName || 'Guest',
             returnedByStaffId: userId,
             returnedByEmployeeId: staff.employeeId || 'OWNER',
+            returnedByStaffName: staff.name,
+            returnedByStaffRole: staff.role || 'Pharmacist', // Snapshot
             originalSalesmanId: sale.createdBy,
+            billingStaffName: sale.salesmanName || 'Unknown',
+            billingStaffEmployeeId: sale.salesmanEmployeeId || 'OWNER',
             items: returnItems,
-            totalRefundAmount: totalRefund,
+            totalRefundAmount: actualCashRefund, // Actual cash given back
+            calculatedRefundAmount: totalNetValue, // System calculated Net
+            isManualRefund: (manualRefundAmount !== undefined && manualRefundAmount !== ''),
+            originalTotal: sale.total,
+            originalSubtotal: sale.subtotal,
+            originalPaidAmount: sale.paidAmount,
+            originalDiscount: sale.discountAmount || 0,
+            originalDiscountPercentage: sale.discountPercentage || 0,
+            originalNotes: sale.notes || '',
             refundMethod,
+            returnType,
             reason
         });
 
         await newReturn.save();
 
-        // 5. ✅ Update Original Sale Document
-        sale.refundedAmount = (sale.refundedAmount || 0) + totalRefund;
+        // 6. ✅ Update Original Sale Document
+        sale.refundedAmount = (sale.refundedAmount || 0) + totalNetValue;
 
         // Determine Status
-        if (Math.abs(sale.refundedAmount - sale.total) < 1) { // Floating point tolerance
+        if (Math.abs(sale.refundedAmount - sale.total) < 1) {
             sale.paymentStatus = 'Refunded';
         } else {
             sale.paymentStatus = 'Partially Returned';
         }
 
-        // Push to returns history in Sale doc
+        // Push snapshot to sale.returns
         sale.returns.push({
             date: new Date(),
             reason,
-            totalAmount: totalRefund,
+            totalRefund: totalNetValue,
             returnedByEmployeeId: staff.employeeId || 'OWNER',
             items: returnItems.map(i => ({
                 medicineId: i.medicineId,
+                name: i.name,
                 batchNumber: i.batchNumber,
                 quantity: i.quantity,
-                amount: i.subtotal
+                refundAmount: i.subtotal - (i.subtotal * discountPercent / 100) // Pro-rated net
             }))
         });
 
         await sale.save();
 
-        // ✅ Log Audit
+        // 7. ✅ Ledger Integration (Adjusting Customer Balance)
+        if (sale.customerId) {
+            const customer = sale.customerId; // Already populated
+
+            // Value to apply to debt = Net Item Value - Cash already given back
+            const debtReduction = totalNetValue - actualCashRefund;
+
+            if (debtReduction !== 0) {
+                customer.outstandingBalance = Math.max(0, (customer.outstandingBalance || 0) - debtReduction);
+                await customer.save();
+
+                // Record in Ledger
+                const ledgerEntry = new CustomerLedger({
+                    storeId,
+                    customerId: customer._id,
+                    saleId: sale._id,
+                    type: 'Return',
+                    description: `Return for #${sale.invoiceNumber} (${returnType})`,
+                    totalAmount: -totalNetValue,
+                    paidAmount: -actualCashRefund,
+                    balance: -debtReduction,
+                    runningBalance: customer.outstandingBalance,
+                    receivedBy: staff.name,
+                    createdBy: userId
+                });
+                await ledgerEntry.save();
+            }
+        }
+
+        // 8. ✅ Log System Audit
         await logAudit({
             storeId,
             staffId: userId,
             action: 'RETURN_PROCESSED',
-            details: `Return processed for Invoice #${invoiceNumber}. Refund: PKR ${totalRefund}`,
-            metadata: { returnId: newReturn._id, invoiceNumber, refund: totalRefund, reason },
+            details: `Pro Return [${returnType}] for #${invoiceNumber}. Net Value: ${totalNetValue}, Cash Refund: ${actualCashRefund}`,
+            metadata: {
+                returnId: newReturn._id,
+                invoiceNumber,
+                netValue: totalNetValue,
+                cashRefund: actualCashRefund,
+                returnType,
+                ip: req.ip || req.connection.remoteAddress
+            },
             req
         });
 
-        res.json({ msg: 'Return processed successfully', returnId: newReturn._id });
+        res.json({ msg: 'Return processed successfully', returnId: newReturn._id, return: newReturn });
 
     } catch (err) {
         console.error('Return Error:', err.message);
@@ -133,29 +204,26 @@ export const getReturns = async (req, res) => {
         const returns = await Return.find({ storeId: req.storeId })
             .sort({ createdAt: -1 })
             .populate('returnedByStaffId', 'name employeeId')
-            .limit(50);
+            .limit(10); // Only need last 10 for the audit pane, but keeping limit reasonable
         res.json({ returns });
     } catch (err) {
         res.status(500).json({ msg: 'Server error' });
     }
 };
-// ✅ Generate Return PDF (Credit Note)
+// ✅ Generate Return PDF (2-Copy Mall Style)
 export const generateReturnPDF = async (req, res) => {
     try {
         const returnId = req.params.id;
         const returnRecord = await Return.findById(returnId)
             .populate('storeId')
             .populate('originalSaleId')
-            .populate('returnedByStaffId', 'name employeeId'); // Populate to get name if snapshot is missing
+            .populate('returnedByStaffId', 'name employeeId role');
 
         if (!returnRecord) {
             return res.status(404).json({ msg: 'Return record not found' });
         }
 
-        const store = returnRecord.storeId;
-        const sale = returnRecord.originalSaleId;
-
-        const doc = new PDFDocument({ margin: 40, size: 'A4' });
+        const doc = new PDFDocument({ margin: 30, size: 'A4' });
         const chunks = [];
         doc.on('data', chunk => chunks.push(chunk));
         doc.on('end', () => {
@@ -164,108 +232,143 @@ export const generateReturnPDF = async (req, res) => {
             res.send(Buffer.concat(chunks));
         });
 
-        // --- HEADER ---
-        doc.fontSize(24).font('Helvetica-Bold').text(store?.name || 'Medical Store', { align: 'center' });
-        doc.fontSize(10).font('Helvetica').text(store?.address || 'Address Not Available', { align: 'center' });
-        doc.text(`Phone: ${store?.phone || ''}`, { align: 'center' });
-        doc.moveDown(0.5);
+        const store = returnRecord.storeId;
 
-        doc.moveTo(40, doc.y).lineTo(550, doc.y).strokeColor('#e2e8f0').stroke();
-        doc.moveDown(1);
+        // --- Reusable Layout Function ---
+        const drawReceipt = (startY, title) => {
+            let y = startY;
 
-        // --- TITLE ---
-        doc.fontSize(18).font('Helvetica-Bold').fillColor('#ef4444').text('CREDIT NOTE / REFUND', { align: 'center' });
-        doc.fillColor('#000000');
-        doc.moveDown(1);
+            // Header Box
+            doc.rect(30, y, 535, 65).fill('#f8fafc');
+            doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
+            doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || ''}`, 40, y + 30);
+            doc.text(`Phone: ${store?.phone || ''} | NTN/License: ${store?.licenseNumber || 'Pending'}`, 40, y + 42);
 
-        // --- INFO COLUMNS (Left: Customer, Right: Ref) ---
-        const yStart = doc.y;
+            doc.font('Helvetica-Bold').fontSize(12).fillColor('#ef4444').text('*** RETURN INVOICE ***', 400, y + 10, { width: 150, align: 'right' });
+            doc.fontSize(10).fillColor('#64748b').text(title, 400, y + 25, { width: 150, align: 'right' });
+            y += 80;
 
-        // Left Column: Customer
-        doc.fontSize(10).font('Helvetica-Bold').text('Bill To (Customer):', 40, yStart);
-        doc.font('Helvetica').text(sale?.customerName || returnRecord.customerName || 'Guest', 40, yStart + 15);
-        if (sale?.customerPhone) doc.text(`Phone: ${sale.customerPhone}`, 40, yStart + 28);
+            // Info Grid
+            const col1 = 40;
+            const col2 = 220;
+            const col3 = 400;
 
-        // Right Column: Details
-        const rightColX = 350;
-        doc.font('Helvetica-Bold').text('Return Details:', rightColX, yStart);
+            doc.fontSize(8).fillColor('#94a3b8').font('Helvetica-Bold');
+            doc.text('BILL DETAILS', col1, y);
+            doc.text('CUSTOMER DETAILS', col2, y);
+            doc.text('STAFF DETAILS', col3, y);
 
-        doc.font('Helvetica').text('Return ID:', rightColX, yStart + 15);
-        doc.text(returnRecord._id.toString().substring(0, 16) + '...', rightColX + 70, yStart + 15);
+            y += 12;
+            doc.fontSize(9).fillColor('#1e293b').font('Helvetica');
+            doc.text(`Return Invoice No: R-${returnRecord._id.toString().slice(-6).toUpperCase()}`, col1, y);
+            doc.text(`Original Sale Invoice: S-${returnRecord.originalInvoiceNumber}`, col1, y + 12);
+            doc.text(`Date: ${new Date(returnRecord.createdAt).toLocaleDateString()}`, col1, y + 24);
+            doc.text(`Time: ${new Date(returnRecord.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, col1, y + 36);
 
-        doc.text('Date:', rightColX, yStart + 28);
-        doc.text(new Date(returnRecord.createdAt).toLocaleDateString(), rightColX + 70, yStart + 28);
+            doc.text(`Name: ${returnRecord.customerName || 'Guest'}`, col2, y);
+            doc.text(`Phone: ${returnRecord.originalSaleId?.customerPhone || '03XX-XXXXXXX'}`, col2, y + 12);
+            doc.text(`Return Mode: ${returnRecord.returnType}`, col2, y + 24);
 
-        doc.text('Time:', rightColX, yStart + 41);
-        doc.text(new Date(returnRecord.createdAt).toLocaleTimeString(), rightColX + 70, yStart + 41);
+            const staffName = returnRecord.returnedByStaffName || returnRecord.returnedByStaffId?.name || 'Admin';
+            const staffRole = returnRecord.returnedByStaffRole || 'Manager';
+            doc.text(`Handled By: ${staffName}`, col3, y);
+            doc.text(`Staff ID: ${returnRecord.returnedByEmployeeId || 'OWNER'}`, col3, y + 12);
+            doc.text(`Role: ${staffRole}`, col3, y + 24);
 
-        doc.text('Ref Invoice:', rightColX, yStart + 54);
-        doc.text(returnRecord.originalInvoiceNumber, rightColX + 70, yStart + 54);
+            y += 55;
 
-        // Staff Info (Enhanced)
-        const staffSnapshot = returnRecord.returnedByEmployeeId || 'Unknown';
-        // If snapshot implies ID only (no parens), try to construct it better
-        let displayStaff = staffSnapshot;
-        if (!staffSnapshot.includes('(') && returnRecord.returnedByStaffId?.name) {
-            displayStaff = `${returnRecord.returnedByStaffId.name} (${returnRecord.returnedByStaffId.employeeId || 'STAFF'})`;
-        }
+            // Items Table
+            doc.rect(30, y, 535, 20).fill('#1e293b');
+            doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(8);
+            doc.text('MEDICINE', 40, y + 6);
+            doc.text('BATCH', 200, y + 6);
+            doc.text('EXPIRY', 270, y + 6);
+            doc.text('QTY', 340, y + 6, { width: 30, align: 'center' });
+            doc.text('RATE', 380, y + 6, { width: 60, align: 'right' });
+            doc.text('TOTAL', 450, y + 6, { width: 100, align: 'right' });
 
-        doc.font('Helvetica-Bold').fillColor('#1e293b').text('Processed By:', rightColX, yStart + 75);
-        doc.font('Helvetica').text(displayStaff, rightColX + 70, yStart + 75);
-        doc.fillColor('#000000');
+            y += 25;
+            doc.fillColor('#1e293b').font('Helvetica').fontSize(9);
+            returnRecord.items.forEach((item, i) => {
+                if (i > 0) doc.moveTo(35, y - 2).lineTo(560, y - 2).strokeColor('#f1f5f9').stroke();
 
-        doc.moveDown(5);
+                doc.text(item.name, 40, y, { width: 155 });
+                doc.text(item.batchNumber, 200, y);
+                doc.text(item.expiryDate ? new Date(item.expiryDate).toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' }) : '-', 270, y);
+                doc.text(item.quantity.toString(), 340, y, { width: 30, align: 'center' });
+                doc.text(item.unitPrice.toLocaleString(), 380, y, { width: 60, align: 'right' });
+                doc.text(item.subtotal.toLocaleString(), 450, y, { width: 100, align: 'right' });
+                y += 18;
+            });
 
-        // --- ITEMS TABLE ---
-        const tableTop = doc.y + 20;
+            // Financial Summary (Step 7)
+            y += 5;
+            doc.moveTo(350, y).lineTo(560, y).strokeColor('#1e293b').stroke();
+            y += 10;
 
-        // Table Header
-        doc.rect(40, tableTop, 515, 25).fill('#f1f5f9');
-        doc.fill('#0f172a').font('Helvetica-Bold').fontSize(9);
-        doc.text('Item Description', 50, tableTop + 8);
-        doc.text('Batch', 250, tableTop + 8);
-        doc.text('Qty', 320, tableTop + 8, { width: 50, align: 'center' });
-        doc.text('Price', 380, tableTop + 8, { width: 70, align: 'right' });
-        doc.text('Total', 470, tableTop + 8, { width: 70, align: 'right' });
+            const drawSummaryRow = (label, value, isBold = false) => {
+                if (isBold) doc.font('Helvetica-Bold');
+                else doc.font('Helvetica');
+                doc.text(label, 350, y, { width: 120, align: 'right' });
+                doc.text(value, 480, y, { width: 80, align: 'right' });
+                y += 15;
+            };
 
-        let y = tableTop + 35;
-        doc.font('Helvetica').fontSize(9);
+            const grossReturn = returnRecord.items.reduce((acc, i) => acc + i.subtotal, 0);
+            drawSummaryRow('Sub Total:', grossReturn.toLocaleString());
+            drawSummaryRow('Tax Returned:', '0');
 
-        returnRecord.items.forEach((item, i) => {
-            // Alternating row color
-            if (i % 2 !== 0) {
-                doc.rect(40, y - 5, 515, 20).fill('#f8fafc');
-                doc.fill('#000000');
+            if (returnRecord.originalDiscount > 0) {
+                const perc = returnRecord.originalDiscountPercentage?.toFixed(2) || '0.00';
+                const discAmt = (grossReturn * returnRecord.originalDiscountPercentage / 100);
+                drawSummaryRow(`Discount (${perc}%):`, `-${discAmt.toLocaleString()}`);
             }
 
-            doc.text(item.name, 50, y);
-            doc.text(item.batchNumber, 250, y);
-            doc.text(item.quantity.toString(), 320, y, { width: 50, align: 'center' });
-            doc.text((item.unitPrice || 0).toFixed(2), 380, y, { width: 70, align: 'right' });
-            doc.text((item.subtotal || 0).toFixed(2), 470, y, { width: 70, align: 'right' });
-            y += 20;
-        });
+            drawSummaryRow('Total Return:', `PKR ${returnRecord.calculatedRefundAmount?.toLocaleString()}`, true);
 
-        // --- FOOTER TOTALS ---
-        y += 10;
-        doc.moveTo(40, y).lineTo(555, y).strokeColor('#e2e8f0').stroke();
-        y += 15;
+            // New Balance Integration
+            const prevBalance = Math.max(0, (returnRecord.originalTotal || 0) - (returnRecord.originalPaidAmount || 0));
+            const diff = (returnRecord.calculatedRefundAmount || 0) - (returnRecord.totalRefundAmount || 0);
+            const newBalance = Math.max(0, prevBalance - diff);
 
-        // Reason
-        doc.font('Helvetica-Bold').text('Reason for Return:', 40, y);
-        doc.font('Helvetica').text(returnRecord.reason, 140, y);
+            y += 5;
+            drawSummaryRow('Original Bill Total:', `${(returnRecord.originalTotal || 0).toLocaleString()}`);
+            drawSummaryRow('Original Paid:', `${(returnRecord.originalPaidAmount || 0).toLocaleString()}`);
 
-        // Total Box
-        doc.rect(350, y - 10, 205, 40).fill('#fee2e2'); // Light red bg for negative/refund
-        doc.fill('#991b1b'); // Dark red text
-        doc.font('Helvetica-Bold').fontSize(12);
-        doc.text('Total Refunded:', 370, y + 5);
-        doc.text((returnRecord.totalRefundAmount || 0).toFixed(2) + ' PKR', 450, y + 5, { align: 'right', width: 90 });
+            y += 2;
+            doc.rect(340, y, 225, 20).fill('#f1f5f9');
+            doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(9).text('NEW BALANCE DUE:', 350, y + 5);
+            doc.text(`PKR ${newBalance.toLocaleString()}`, 480, y + 5, { width: 80, align: 'right' });
+
+            y += 30;
+
+            // Return Mode & Reason (Step 8 & 9)
+            doc.fontSize(8).fillColor('#64748b').font('Helvetica-Bold').text('RETURN MODE:', 40, y);
+            doc.text('RETURN REASON:', 220, y);
+            y += 12;
+            doc.fontSize(9).fillColor('#1e293b').font('Helvetica').text(`[X] ${returnRecord.returnType}`, 40, y);
+            doc.text(returnRecord.reason || 'Not Specified', 220, y, { width: 300 });
+
+            // Footer (Step 11)
+            y += 10;
+            doc.fontSize(8).fillColor('#64748b').text('Thank You for Trusting Us', 400, y - 5, { width: 160, align: 'right' });
+            doc.font('Helvetica-Bold').text('Software Powered by ShifaHub', 400, y + 5, { width: 160, align: 'right' });
+
+            return y + 25;
+        };
+
+        // Draw Copy 1 (Customer)
+        drawReceipt(30, 'CUSTOMER COPY');
+
+        // Perforation Line
+        doc.moveTo(30, 410).lineTo(565, 410).dash(5, { space: 5 }).strokeColor('#cbd5e1').stroke();
+
+        // Draw Copy 2 (Store)
+        drawReceipt(430, 'STORE RECORD COPY');
 
         doc.end();
-
     } catch (err) {
-        console.error('PDF Error:', err);
-        res.status(500).json({ msg: 'Error generating PDF' });
+        console.error('Pro PDF Gen Error:', err);
+        res.status(500).json({ msg: 'Server error generating professional receipt' });
     }
 };

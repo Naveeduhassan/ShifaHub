@@ -15,7 +15,8 @@ import {
     validatePlan,
     deleteSubscription,
     getAllPayments,
-    updateSubscription
+    updateSubscription,
+    deletePlan
 } from '../controllers/subscriptionController.js';
 import auth from '../middleware/auth.js';
 import roleCheck from '../middleware/roleCheck.js';
@@ -28,6 +29,7 @@ const router = Router();
 router.post('/plans', auth, roleCheck('superAdmin'), validatePlan, createPlan);
 router.get('/plans/all', auth, roleCheck('superAdmin'), getAllPlans);
 router.put('/plans/:id', auth, roleCheck('superAdmin'), updatePlan);
+router.delete('/plans/:id', auth, roleCheck('superAdmin'), deletePlan);
 router.post('/assign', auth, roleCheck('superAdmin'), assignPlanToStore);
 router.get('/all', auth, roleCheck('superAdmin'), getAllSubscriptions);
 router.get('/payments/all', auth, roleCheck('superAdmin'), getAllPayments);
@@ -63,11 +65,14 @@ router.post('/payments/bulk-delete', auth, roleCheck('superAdmin'), async (req, 
 router.put('/:id', auth, roleCheck('superAdmin'), updateSubscription);
 router.delete('/:id', auth, roleCheck('superAdmin'), deleteSubscription);
 
+// Public Routes
+router.get('/public/plans', getAvailablePlans);
+
 // Store Owner / Onboarding Routes
 // Allow owners without a store to view plans and their trial status (auth only)
 router.get('/my-subscription', auth, getMySubscription);
 router.get('/plans', auth, getAvailablePlans);
-// Start a 7-day free trial and create a store (onboarding)
+// Start a 1-Month free trial and create a store (onboarding)
 router.post('/start-trial', auth, startTrial);
 router.post('/payment/manual', auth, tenant, upload.single('screenshot'), requestManualPayment);
 router.get('/payments', auth, tenant, getPaymentHistory);

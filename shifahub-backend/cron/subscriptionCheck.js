@@ -113,39 +113,84 @@ const runSubscriptionCheck = async () => {
       });
     }
 
-    // 4. HANDLE TRIAL EXPIRY FOR STORES
-    const expiredTrials = await Store.find({
-      subscriptionStatus: 'trial',
-      subscriptionExpiryDate: { $lt: now }
-    });
+    // 4. HANDLE TRIAL EXPIRY & REMINDERS
+    const trials = await Store.find({ subscriptionStatus: 'trial' });
 
-    for (const store of expiredTrials) {
-      // mark blocked
-      store.subscriptionStatus = 'blocked';
-      store.isBlocked = true;
-      await store.save();
+    for (const store of trials) {
+      const expiry = new Date(store.subscriptionExpiryDate);
+      const diffDays = Math.ceil((expiry - now) / (1000 * 60 * 60 * 24));
 
-      // notify owner and send email
-      await Notification.create({
-        storeId: store._id,
-        recipientId: store.ownerId,
-        type: 'trial-ended',
-        title: 'Free Trial Ended',
-        message: 'Your 7-day free trial has ended. Please subscribe to continue using the services.',
-        actionUrl: '/subscription',
-        severity: 'critical'
-      });
+      // CASE: Expiring in 7 days
+      if (diffDays === 7) {
+        await createTrialReminder(store, 7);
+      }
+      // CASE: Expiring in 3 days
+      else if (diffDays === 3) {
+        await createTrialReminder(store, 3);
+      }
+      // CASE: Expired Today
+      else if (diffDays <= 0) {
+        store.subscriptionStatus = 'blocked';
+        store.isBlocked = true;
+        await store.save();
 
-      const owner = await User.findById(store.ownerId);
-      if (owner && owner.email) {
-        const t = getTemplate('trial_ended', { storeName: store.name });
-        await sendEmail(owner.email, t.subject, 'Your free trial has ended', t.html);
+        await Notification.create({
+          storeId: store._id,
+          recipientId: store.ownerId,
+          type: 'trial-ended',
+          title: 'ٹرائل ختم ہو گیا ہے',
+          message: 'آپ کا 30 دن کا مفت ٹرائل ختم ہو گیا ہے۔ براہ کرم خدمات جاری رکھنے کے لیے سبسکرائب کریں۔',
+          actionUrl: '/subscription',
+          severity: 'critical'
+        });
+
+        const owner = await User.findById(store.ownerId);
+        if (owner && owner.email) {
+          const t = getTemplate('trial_ended', { storeName: store.name });
+          await sendEmail(owner.email, t.subject, 'Your free trial has ended', t.html);
+        }
       }
     }
 
     console.log('✅ Subscription check logic completed');
   } catch (error) {
     console.error('❌ Subscription check error:', error);
+  }
+};
+
+// HELPER: Create Trial Reminder Notification & Email
+const createTrialReminder = async (store, daysLeft) => {
+  const existing = await Notification.findOne({
+    storeId: store._id,
+    type: 'trial-reminder',
+    message: { $regex: `${daysLeft}` },
+    createdAt: { $gte: new Date(Date.now() - 24 * 60 * 60 * 1000) }
+  });
+
+  if (!existing) {
+    const message = daysLeft === 7
+      ? `آپ کا مفت ٹرائل 7 دن میں ختم ہو جائے گا۔ اب وقت ہے کہ آپ اپنے پسندیدہ پلان کا انتخاب کریں!`
+      : `صرف 3 دن باقی! آپ کا ٹرائل ختم ہونے والا ہے۔ اپنی خدمات جاری رکھنے کے لیے آج ہی اپ گریڈ کریں۔`;
+
+    const notif = await Notification.create({
+      storeId: store._id,
+      recipientId: store.ownerId,
+      type: 'trial-reminder',
+      title: 'ٹرائل ریمائنڈر',
+      message,
+      actionUrl: '/subscription',
+      severity: 'warning'
+    });
+
+    const owner = await User.findById(store.ownerId);
+    if (owner && owner.email) {
+      const template = getTemplate('trial_reminder', {
+        storeName: store.name,
+        daysLeft,
+        message: notif.message
+      });
+      await sendEmail(owner.email, template.subject, notif.message, template.html);
+    }
   }
 };
 

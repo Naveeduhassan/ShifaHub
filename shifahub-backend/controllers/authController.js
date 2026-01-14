@@ -24,7 +24,7 @@ export const register = async (req, res) => {
       password,
       role: 'owner',
       trialStart: new Date(),
-      trialEnd: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      trialEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
     });
 
     await user.save();
@@ -46,7 +46,7 @@ export const register = async (req, res) => {
     // Notify Super Admin(s) about new registration
     try {
       const superAdmins = await User.find({ role: 'superAdmin' });
-      const msg = `${user.name} (${user.email}) registered and started a 7-day trial.`;
+      const msg = `${user.name} (${user.email}) registered and started a 1-Month free trial.`;
       for (const sa of superAdmins) {
         if (sa.email) {
           const t = getTemplate('info', { message: msg, title: 'New Registration' });

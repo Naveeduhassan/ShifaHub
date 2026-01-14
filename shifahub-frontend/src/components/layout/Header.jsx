@@ -4,8 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
 import api from '../../utils/axios';
-import { Bell, LogOut, Search, User, Sparkles, Settings } from 'lucide-react';
-import { Menu } from 'lucide-react';
+import { Bell, LogOut, Search, User, Sparkles, Settings, MessageCircle, Phone } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 
 const Header = ({ onLogout, isAdmin = false }) => {
     const { t, i18n } = useTranslation();
@@ -28,32 +28,48 @@ const Header = ({ onLogout, isAdmin = false }) => {
 
     return (
         <header className="bg-white/80 backdrop-blur-md border-b border-slate-100 p-4 px-4 md:px-8 flex justify-between items-center h-20 md:h-24 sticky top-0 z-40" dir={isRtl ? 'rtl' : 'ltr'}>
-            <div className="flex-1 max-w-xl group">
-                {/* Search Bar - Hidden for Admin if not needed, or keep */}
-                <div className="relative hidden md:block">
-                    <Search className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-shifa-blue transition-colors`} />
+            <div className="flex-1 max-w-xl group mx-2 md:mx-0">
+                {/* Search Bar - Responsive */}
+                <div className="relative">
+                    <Search className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-4 md:w-5 h-4 md:h-5 text-slate-400 group-focus-within:text-shifa-blue transition-colors`} />
                     <input
                         type="text"
-                        placeholder={isRtl ? 'ڈیش بورڈ، ادویات یا آرڈرز تلاش کریں...' : 'Search dashboard...'}
-                        className={`w-full ${isRtl ? 'pr-12 pl-6' : 'pl-12 pr-6'} py-3.5 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 focus:outline-none focus:ring-4 focus:ring-shifa-blue/5 transition-all text-sm font-medium text-slate-900`}
+                        placeholder={isRtl ? 'تلاش کریں...' : 'Search...'}
+                        className={`w-full ${isRtl ? 'pr-10 md:pr-12 pl-4 md:pl-6' : 'pl-10 md:pl-12 pr-4 md:pl-6'} py-2.5 md:py-3.5 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 focus:outline-none focus:ring-4 focus:ring-shifa-blue/5 transition-all text-xs md:text-sm font-medium text-slate-900`}
                     />
                 </div>
             </div>
 
             <div className="flex items-center gap-6">
-                {/* Mobile menu button */}
+                {/* Mobile Sidebar Toggle - Only on small screens */}
                 <button
                     onClick={() => window.dispatchEvent(new CustomEvent('toggle-sidebar'))}
-                    className="md:hidden p-2 rounded-2xl mr-2 bg-slate-50 border border-slate-100"
+                    className="lg:hidden p-2.5 rounded-2xl bg-white border border-slate-100 shadow-sm text-slate-600 active:scale-95"
                     aria-label="Toggle menu"
                 >
-                    <Menu className="w-5 h-5 text-slate-600" />
+                    <Menu className="w-5 h-5" />
                 </button>
                 {/* Pro Badge - Hide for Admin */}
                 {!isAdmin && (
-                    <div className="hidden lg:flex items-center gap-2 px-4 py-2 bg-linear-to-r from-shifa-blue to-shifa-green rounded-2xl shadow-lg shadow-shifa-blue/10">
-                        <Sparkles className="text-white w-4 h-4" />
-                        <span className="text-xs font-black text-white uppercase tracking-widest">{isRtl ? 'پریمیم' : 'Premium'}</span>
+                    <div className="flex items-center gap-4">
+                        {/* Promo Contact */}
+                        <div className="hidden xl:flex flex-col items-end">
+                            <p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em] leading-none mb-1">{isRtl ? 'پروموشن کے لیے' : 'For Promotion'}</p>
+                            <a
+                                href="https://wa.me/923040247439"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center gap-1.5 text-slate-700 hover:text-shifa-blue transition-colors group"
+                            >
+                                <MessageCircle className="w-4 h-4 text-shifa-green" />
+                                <span className="text-xs font-black tracking-tight">+92 304 0247439</span>
+                            </a>
+                        </div>
+
+                        <div className="hidden lg:flex items-center gap-2 px-4 py-2 bg-linear-to-r from-shifa-blue to-shifa-green rounded-2xl shadow-lg shadow-shifa-blue/10">
+                            <Sparkles className="text-white w-4 h-4" />
+                            <span className="text-xs font-black text-white uppercase tracking-widest">{isRtl ? 'پریمیم' : 'Premium'}</span>
+                        </div>
                     </div>
                 )}
 

@@ -14,75 +14,62 @@ const seedPlans = async () => {
 
         const plans = [
             {
-                name: 'Monthly Plan',
+                name: 'Standard Plan',
                 duration: 30,
                 durationType: 'monthly',
-                price: 3500,
+                price: 10000,
                 features: [
-                    'Full System Access',
-                    'Unlimited Medicines',
-                    'Staff Management (5 Users)',
-                    'POS & Sales System',
-                    'Business Reports'
+                    'Unlimited Medicines (Inventory)',
+                    'Up to 5 Staff Users',
+                    'POS & Retail Billing',
+                    'Low Stock & Expiry Alerts',
+                    'Basic Sales Reports',
+                    'Thermal Printer Support'
                 ],
                 maxStaff: 5,
-                maxMedicines: 1000000, // Unlimited
+                maxMedicines: 9999999, // Practically Unlimited
                 isActive: true
             },
             {
-                name: 'Quarterly Plan',
-                duration: 90,
-                durationType: '3-months',
-                price: 10000, // Saves 500 PKR
+                name: 'Professional Plan',
+                duration: 30,
+                durationType: 'monthly',
+                price: 13000,
                 features: [
-                    'Full System Access',
-                    'Unlimited Medicines',
-                    'Staff Management (5 Users)',
-                    'Priority Support',
-                    'Advanced Analytics'
-                ],
-                maxStaff: 5,
-                maxMedicines: 1000000,
-                isActive: true
-            },
-            {
-                name: 'Semi-Annual Plan',
-                duration: 180,
-                durationType: '6-months',
-                price: 18500, // Saves 2,500 PKR
-                features: [
-                    'Full System Access',
-                    'Unlimited Medicines',
-                    'Staff Management (10 Users)',
-                    'Dedicated Support',
-                    'Data Backup'
+                    'Everything in Standard',
+                    'Up to 10 Staff Users',
+                    'Customer & Supplier Ledgers',
+                    'Expense Management',
+                    'Advanced Financial Analytics',
+                    'Profit/Loss Statements'
                 ],
                 maxStaff: 10,
-                maxMedicines: 1000000,
+                maxMedicines: 9999999,
                 isActive: true
             },
             {
-                name: 'Yearly Plan',
-                duration: 365,
-                durationType: 'yearly',
-                price: 35000, // Saves 7,000 PKR (2 Months Free)
+                name: 'Enterprise Plan',
+                duration: 30,
+                durationType: 'monthly',
+                price: 15000,
                 features: [
-                    'Unlimited Everything',
-                    'Unlimited Staff Members',
-                    'Unlimited Medicines',
-                    'Full System Access',
-                    'Data Backup & Restore'
+                    'Everything in Professional',
+                    'Up to 20 Staff Users',
+                    'Multi-Terminal Support',
+                    'Audit Logs & Security Info',
+                    'Global Catalog Priority',
+                    'Dedicated Accounts Manager'
                 ],
-                maxStaff: 1000000, // Unlimited
-                maxMedicines: 1000000,
+                maxStaff: 20,
+                maxMedicines: 9999999,
                 isActive: true
             }
         ];
 
-        console.log('Seeding new plans...');
+        console.log('Seeding new premium plans...');
         await SubscriptionPlan.insertMany(plans);
 
-        console.log('✅ Plans Seeded Successfully');
+        console.log('✅ Premium Plans Seeded Successfully');
         process.exit();
     } catch (error) {
         console.error('❌ Seeding Error:', error);
