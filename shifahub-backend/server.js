@@ -62,16 +62,41 @@ app.use(
   })
 );
 
-// Rate Limiting
+// Rate Limiting - Professional Implementation
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100, // limit each IP to 100 requests per windowMs
-  message: 'Too many requests from this IP, please try again after 15 minutes',
-  standardHeaders: true,
-  legacyHeaders: false,
+  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
+  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
+
+  // Professional error handler
+  handler: (req, res) => {
+    const retryAfter = Math.ceil(req.rateLimit.resetTime / 1000 - Date.now() / 1000);
+    const minutes = Math.ceil(retryAfter / 60);
+
+    res.status(429).json({
+      success: false,
+      msg: 'Too many requests. Please slow down.',
+      error: {
+        code: 'RATE_LIMIT_EXCEEDED',
+        message: `You have exceeded the ${req.rateLimit.limit} requests limit. Please try again in ${minutes} minute${minutes > 1 ? 's' : ''}.`,
+        retryAfter: retryAfter, // seconds
+        limit: req.rateLimit.limit,
+        remaining: req.rateLimit.remaining,
+        resetTime: new Date(req.rateLimit.resetTime).toISOString()
+      }
+    });
+  },
+
+  // Skip successful requests from rate limiting (optional - more lenient)
+  skipSuccessfulRequests: false,
+
+  // Skip failed requests (don't count 4xx/5xx responses)
+  skipFailedRequests: false,
 });
 
 app.use('/api/', limiter);
+
 
 // Logging
 app.use(morgan('dev'));

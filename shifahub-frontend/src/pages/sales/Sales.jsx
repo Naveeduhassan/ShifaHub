@@ -190,8 +190,6 @@ const Sales = () => {
                 batchNumber: batchNum,
                 expiry: batchToUse?.expiry || med.expiry || null,
                 salePrice: unitPrice, // Unit Price
-                expiry: batchToUse?.expiry || med.expiry || null,
-                salePrice: unitPrice, // Unit Price
                 taxPercentage: (med.gst || 0) + (med.advanceTax || 0) + (med.saleTax || 0), // Aggregate taxes
                 gst: med.gst || 0,
                 advanceTax: med.advanceTax || 0,
@@ -1230,82 +1228,53 @@ const Sales = () => {
 
             {/* Hidden Thermal Sale Invoice (Only visible during print) */}
             <div id="thermal-receipt" className="hidden print:block">
-                <div style={{ textAlign: 'center', marginBottom: '4mm' }}>
-                    <h2 style={{ fontSize: '14pt', fontWeight: 'bold', margin: '0' }}>{store?.name || 'SHIFA HUB PHARMACY'}</h2>
-                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>{store?.address || 'Main Bazar Timergara'}</p>
-                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>Phone: {store?.phone || '03XX-XXXXXXX'}</p>
-                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>Drug License No: {store?.licenseNumber || 'DL-12345'}</p>
-                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>NTN: {store?.ntn || '1234567-8'}</p>
-                    <div style={{ borderBottom: '1px dashed black', margin: '3mm 0' }}></div>
-                    <h3 style={{ fontSize: '10pt', fontWeight: 'bold', margin: '2mm 0' }}>*** SALE INVOICE ***</h3>
+                <div style={{ textAlign: 'center', marginBottom: '2mm' }}>
+                    <h2 style={{ fontSize: '12pt', fontWeight: 'bold', margin: '0 0 1pt 0' }}>{store?.name || 'SHIFA HUB PHARMACY'}</h2>
+                    <p style={{ fontSize: '7.5pt', margin: '0' }}>{store?.address || 'Main Bazar Timergara'}</p>
+                    <p style={{ fontSize: '7.5pt', margin: '0' }}>Phone: {store?.phone || '03XX-XXXXXXX'}</p>
+                    <p style={{ fontSize: '7pt', margin: '0', opacity: 0.8 }}>DL: {store?.licenseNumber || 'DL-12345'} | NTN: {store?.ntn || '1234567-8'}</p>
+                    <div style={{ borderBottom: '1px dashed black', margin: '2mm 0' }}></div>
+                    <h3 style={{ fontSize: '9pt', fontWeight: 'bold', margin: '1mm 0' }}>*** SALE INVOICE ***</h3>
                 </div>
 
-                <div style={{ fontSize: '8.5pt', marginBottom: '4mm' }}>
+                <div style={{ fontSize: '7.5pt', marginBottom: '2mm', lineHeight: '1.2' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Invoice No:</span>
-                        <span>S-{(saleToPrint || lastSale)?.invoiceNumber || (saleToPrint || lastSale)?._id?.slice(-6).toUpperCase()}</span>
+                        <span>Inv No: S-{(saleToPrint || lastSale)?.invoiceNumber || (saleToPrint || lastSale)?._id?.slice(-6).toUpperCase()}</span>
+                        <span>Date: {new Date((saleToPrint || lastSale)?.createdAt || Date.now()).toLocaleDateString()}</span>
                     </div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Date:</span>
-                        <span>{new Date((saleToPrint || lastSale)?.createdAt || Date.now()).toLocaleDateString()}</span>
+                        <span>Time: {new Date((saleToPrint || lastSale)?.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                        <span>Role: Cashier</span>
                     </div>
+                    <div style={{ borderBottom: '1px solid #eee', margin: '1mm 0' }}></div>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Time:</span>
-                        <span>{new Date((saleToPrint || lastSale)?.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                    </div>
-                    <div style={{ borderBottom: '1px solid #ddd', margin: '1mm 0' }}></div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Customer Name:</span>
+                        <span style={{ fontWeight: 'bold' }}>Customer:</span>
                         <span>{(saleToPrint || lastSale)?.customerName || 'Guest'}</span>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Phone:</span>
-                        <span>{(saleToPrint || lastSale)?.customerPhone || '03XX-XXXXXXX'}</span>
-                    </div>
-                    <div style={{ borderBottom: '1px solid #ddd', margin: '1mm 0' }}></div>
+                    {(saleToPrint || lastSale)?.customerPhone && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                            <span>Phone:</span>
+                            <span>{(saleToPrint || lastSale)?.customerPhone}</span>
+                        </div>
+                    )}
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                         <span>Served By:</span>
-                        <span>{(saleToPrint || lastSale)?.salesmanName || 'Admin'}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Staff ID:</span>
-                        <span>{(saleToPrint || lastSale)?.salesmanEmployeeId || 'OWNER'}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Role:</span>
-                        <span>Cashier</span>
+                        <span>{(saleToPrint || lastSale)?.salesmanName || 'Admin'} ({(saleToPrint || lastSale)?.salesmanEmployeeId || 'OWNER'})</span>
                     </div>
 
-                    {/* Pro/Optional Details (Conditional) */}
+                    {/* Pro Details (Compact) */}
                     {(saleToPrint || lastSale)?.doctorName && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', color: '#1e293b', fontWeight: 'bold' }}>
-                            <span>Doctor:</span>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.5mm' }}>
+                            <span style={{ fontWeight: 'bold' }}>Dr:</span>
                             <span>{(saleToPrint || lastSale).doctorName}</span>
                         </div>
                     )}
-                    {(saleToPrint || lastSale)?.patientDetails?.age && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span>Patient Age:</span>
-                            <span>{(saleToPrint || lastSale).patientDetails.age} Y</span>
-                        </div>
-                    )}
-                    {(saleToPrint || lastSale)?.patientDetails?.gender && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span>Gender:</span>
-                            <span>{(saleToPrint || lastSale).patientDetails.gender}</span>
-                        </div>
-                    )}
-                    {(saleToPrint || lastSale)?.notes && (
-                        <div style={{ borderTop: '1px dashed #ddd', marginTop: '1mm', paddingTop: '1mm', fontSize: '7.5pt', fontStyle: 'italic' }}>
-                            Notes: {(saleToPrint || lastSale).notes}
-                        </div>
-                    )}
                 </div>
 
-                <table style={{ width: '100%', fontSize: '8pt', borderCollapse: 'collapse', marginBottom: '4mm' }}>
+                <table style={{ width: '100%', fontSize: '7.5pt', borderCollapse: 'collapse', marginBottom: '2mm' }}>
                     <thead>
                         <tr style={{ borderBottom: '1px solid black' }}>
-                            <th style={{ textAlign: 'left', padding: '1mm 0' }}>Medicine</th>
+                            <th style={{ textAlign: 'left', paddingBottom: '0.5mm' }}>Medicine</th>
                             <th style={{ textAlign: 'center' }}>Batch</th>
                             <th style={{ textAlign: 'center' }}>Qty</th>
                             <th style={{ textAlign: 'right' }}>Total</th>
@@ -1313,12 +1282,12 @@ const Sales = () => {
                     </thead>
                     <tbody>
                         {(saleToPrint || lastSale)?.items?.map((item, idx) => (
-                            <tr key={idx}>
-                                <td style={{ padding: '1mm 0' }}>
-                                    {item.name}<br />
-                                    <span style={{ fontSize: '7pt', color: '#666' }}>Exp: {item.expiry ? new Date(item.expiry).toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' }) : '-'}</span>
+                            <tr key={idx} style={{ borderBottom: '0.1mm solid #eee' }}>
+                                <td style={{ padding: '0.5mm 0' }}>
+                                    <span style={{ fontWeight: 'bold' }}>{item.name}</span>
+                                    <div style={{ fontSize: '6.5pt', color: '#666' }}>Exp: {item.expiry ? new Date(item.expiry).toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' }) : '-'}</div>
                                 </td>
-                                <td style={{ textAlign: 'center' }}>{item.batchNumber}</td>
+                                <td style={{ textAlign: 'center', fontSize: '7pt' }}>{item.batchNumber}</td>
                                 <td style={{ textAlign: 'center' }}>{item.quantity}</td>
                                 <td style={{ textAlign: 'right' }}>{(item.salePrice * item.quantity).toLocaleString()}</td>
                             </tr>
@@ -1326,57 +1295,56 @@ const Sales = () => {
                     </tbody>
                 </table>
 
-                <div style={{ borderTop: '1px dashed black', paddingTop: '2mm' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginBottom: '1mm' }}>
+                <div style={{ borderTop: '0.5mm solid black', paddingTop: '1mm' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8pt' }}>
                         <span>Sub Total:</span>
                         <span>{(saleToPrint || lastSale)?.subtotal?.toLocaleString()}</span>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginBottom: '1mm' }}>
-                        <span>Discount ({(saleToPrint || lastSale)?.discountPercentage?.toFixed(2) || '0.00'}%):</span>
-                        <span>-{(saleToPrint || lastSale)?.discountAmount?.toLocaleString()}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginBottom: '1mm' }}>
-                        <span>GST (if any):</span>
-                        <span>{(saleToPrint || lastSale)?.taxAmount || 0}</span>
-                    </div>
-                    <div style={{ borderBottom: '1px solid black', margin: '1mm 0' }}></div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11pt', fontWeight: 'bold' }}>
+                    {(saleToPrint || lastSale)?.discountAmount > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8pt' }}>
+                            <span>Discount ({(saleToPrint || lastSale)?.discountPercentage?.toFixed(1)}%):</span>
+                            <span>-{(saleToPrint || lastSale)?.discountAmount?.toLocaleString()}</span>
+                        </div>
+                    )}
+                    {(saleToPrint || lastSale)?.taxAmount > 0 && (
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8pt' }}>
+                            <span>GST:</span>
+                            <span>{(saleToPrint || lastSale)?.taxAmount?.toLocaleString()}</span>
+                        </div>
+                    )}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10pt', fontWeight: 'bold', borderTop: '0.2mm solid #000', marginTop: '0.5mm', paddingTop: '0.5mm' }}>
                         <span>Grand Total:</span>
                         <span>PKR {(saleToPrint || lastSale)?.total?.toLocaleString()}</span>
                     </div>
 
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginTop: '2mm' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8pt', marginTop: '1mm' }}>
                         <span>Paid Amount:</span>
                         <span>PKR {(saleToPrint || lastSale)?.paidAmount?.toLocaleString()}</span>
                     </div>
                     {((saleToPrint || lastSale)?.total - (saleToPrint || lastSale)?.paidAmount) > 0 && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10pt', fontWeight: 'bold', color: 'red' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', fontWeight: 'bold', color: 'red' }}>
                             <span>Balance Due:</span>
                             <span>PKR {((saleToPrint || lastSale).total - (saleToPrint || lastSale).paidAmount).toLocaleString()}</span>
                         </div>
                     )}
 
-                    <div style={{ marginTop: '4mm', fontSize: '8.5pt' }}>
-                        <p style={{ fontWeight: 'bold', marginBottom: '1mm' }}>Payment Mode:</p>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1mm' }}>
-                            <div>[{(saleToPrint || lastSale)?.paymentMethod?.toLowerCase() === 'cash' && (saleToPrint || lastSale)?.paymentStatus !== 'Credit' ? 'X' : ' '}] Cash</div>
-                            <div>[{(saleToPrint || lastSale)?.paymentMethod?.toLowerCase() === 'card' && (saleToPrint || lastSale)?.paymentStatus !== 'Credit' ? 'X' : ' '}] Card</div>
-                            <div>[{(saleToPrint || lastSale)?.paymentMethod?.toLowerCase() === 'online' && (saleToPrint || lastSale)?.paymentStatus !== 'Credit' ? 'X' : ' '}] Online</div>
-                            <div>[{(saleToPrint || lastSale)?.paymentStatus === 'Credit' ? 'X' : ' '}] Udhar (Ledger Entry)</div>
+                    <div style={{ marginTop: '2mm', fontSize: '7.5pt' }}>
+                        <span style={{ fontWeight: 'bold' }}>Payment:</span> {(saleToPrint || lastSale)?.paymentMethod?.toUpperCase()} ({(saleToPrint || lastSale)?.paymentStatus})
+                    </div>
+
+                    {(saleToPrint || lastSale)?.notes && (
+                        <div style={{ marginTop: '1.5mm', fontSize: '7pt', fontStyle: 'italic', borderTop: '1px dashed #eee', paddingTop: '1mm' }}>
+                            Note: {(saleToPrint || lastSale).notes}
                         </div>
-                    </div>
+                    )}
 
-                    <div style={{ marginTop: '4mm', fontSize: '8.5pt' }}>
-                        <b>Note:</b> {(saleToPrint || lastSale)?.notes || 'Medicines once sold cannot be returned without invoice.'}
-                    </div>
-
-                    <div style={{ textAlign: 'center', marginTop: '8mm', fontSize: '8pt', borderTop: '1px solid black', paddingTop: '2mm' }}>
-                        <p style={{ margin: '1mm 0', fontWeight: 'bold' }}>Thank You for Your Trust</p>
-                        <p style={{ margin: '1mm 0' }}>Powered by ShifaHub</p>
-                        <p style={{ fontSize: '7pt', color: '#666', marginTop: '2mm' }}>Mall-Style Professional POS | Audited</p>
+                    <div style={{ textAlign: 'center', marginTop: '4mm', fontSize: '7.5pt', borderTop: '0.2mm solid black', paddingTop: '1.5mm' }}>
+                        <p style={{ margin: '0', fontWeight: 'bold' }}>Thank You for Your Trust</p>
+                        <p style={{ margin: '0' }}>Powered by ShifaHub</p>
                     </div>
                 </div>
             </div>
+
         </div >
     );
 };

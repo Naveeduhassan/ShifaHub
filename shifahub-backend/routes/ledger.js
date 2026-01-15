@@ -7,19 +7,22 @@ import {
     addSupplierPayment,
     deleteLedgerEntry
 } from '../controllers/ledgerController.js';
-import { protect, authorize } from '../middleware/auth.js';
+import auth from '../middleware/auth.js';
+import checkPermission from '../middleware/checkPermission.js';
+import tenant from '../middleware/tenant.js';
 
 const router = express.Router();
 
-router.use(protect);
+router.use(auth, tenant);
 
 // Customer Ledger
-router.get('/customer/:customerId', authorize('owner', 'manager', 'salesman'), getCustomerLedger);
-router.post('/customer/payment', authorize('owner', 'manager', 'salesman'), addCustomerPayment);
-router.delete('/customer/entry/:id', authorize('owner', 'manager'), deleteLedgerEntry);
+router.get('/customer/:customerId', checkPermission(['manage_customers', 'view_financial_reports']), getCustomerLedger);
+router.post('/customer/payment', checkPermission('manage_customers'), addCustomerPayment);
+router.delete('/customer/entry/:id', checkPermission('delete_records'), deleteLedgerEntry);
 
 // Supplier Ledger
-router.get('/supplier/:supplierId', authorize('owner', 'manager'), getSupplierLedger);
-router.post('/supplier/payment', authorize('owner', 'manager'), addSupplierPayment);
+router.get('/supplier/:supplierId', checkPermission(['manage_suppliers', 'view_financial_reports']), getSupplierLedger);
+router.post('/supplier/payment', checkPermission('manage_suppliers'), addSupplierPayment);
+
 
 export default router;

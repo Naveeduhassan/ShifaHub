@@ -168,15 +168,44 @@ const StaffManagement = () => {
         }));
     };
 
-    const allPermissions = [
-        { key: 'view_dashboard', label: isRtl ? 'ڈیش بورڈ دیکھیں' : 'View Dashboard' },
-        { key: 'manage_medicines', label: isRtl ? 'ادویات کا انتظام' : 'Manage Medicines' },
-        { key: 'manage_sales', label: isRtl ? 'فروخت کا انتظام' : 'Manage Sales' },
-        { key: 'manage_suppliers', label: isRtl ? 'سپلائرز کا انتظام' : 'Manage Suppliers' },
-        { key: 'manage_customers', label: isRtl ? 'کسٹمرز کا انتظام' : 'Manage Customers' },
-        { key: 'view_reports', label: isRtl ? 'رپورٹس دیکھیں' : 'View Reports' },
-        { key: 'delete_records', label: isRtl ? 'ریکارڈز حذف کریں' : 'Delete Records' }
+    const permissionGroups = [
+        {
+            title: isRtl ? 'بنیادی رسائی' : 'Core Access',
+            items: [
+                { key: 'view_dashboard', label: isRtl ? 'ڈیش بورڈ دیکھیں' : 'View Dashboard' },
+                { key: 'view_inventory', label: isRtl ? 'انوینٹری دیکھیں' : 'View Inventory' },
+                { key: 'view_reports', label: isRtl ? 'رپورٹس دیکھیں' : 'View Reports' },
+                { key: 'export_data', label: isRtl ? 'ڈیٹا ایکسپورٹ کریں' : 'Export Data' }
+            ]
+        },
+        {
+            title: isRtl ? 'روزمرہ کام' : 'Daily Operations',
+            items: [
+                { key: 'manage_medicines', label: isRtl ? 'ادویات کا انتظام' : 'Manage Medicines' },
+                { key: 'manage_sales', label: isRtl ? 'فروخت کا انتظام' : 'Manage Sales' },
+                { key: 'manage_returns', label: isRtl ? 'واپسی کا انتظام' : 'Manage Returns' },
+                { key: 'manage_customers', label: isRtl ? 'کسٹمرز کا انتظام' : 'Manage Customers' },
+                { key: 'manage_suppliers', label: isRtl ? 'سپلائرز کا انتظام' : 'Manage Suppliers' }
+            ]
+        },
+        {
+            title: isRtl ? 'مالیات' : 'Financials',
+            items: [
+                { key: 'view_financial_reports', label: isRtl ? 'مالی رپورٹس دیکھیں' : 'Financial Reports' },
+                { key: 'manage_expenses', label: isRtl ? 'اخراجات کا انتظام' : 'Manage Expenses' }
+            ]
+        },
+        {
+            title: isRtl ? 'سیکورٹی (اعلی رسک)' : 'Security (High Risk)',
+            items: [
+                { key: 'void_sales', label: isRtl ? 'سیل منسوخ کریں' : 'Void Sales' },
+                { key: 'delete_records', label: isRtl ? 'ریکارڈز حذف کریں' : 'Delete Records' },
+                { key: 'manage_staff', label: isRtl ? 'اسٹاف کا انتظام' : 'Manage Staff' },
+                { key: 'manage_settings', label: isRtl ? 'سیٹنگز تبدیل کریں' : 'Manage Settings' }
+            ]
+        }
     ];
+
 
     if (error) {
         return (
@@ -392,30 +421,43 @@ const StaffManagement = () => {
                                     </div>
                                 </div>
 
-                                <div className="space-y-3">
+                                <div className="space-y-6">
                                     <label className={`text-sm font-bold text-slate-700 block ${isRtl ? 'mr-1' : 'ml-1'}`}>
-                                        {isRtl ? 'اجازتیں' : 'Permissions'}
+                                        {isRtl ? 'اجازتیں' : 'Staff Permissions'}
                                     </label>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                        {allPermissions.map(perm => (
-                                            <label
-                                                key={perm.key}
-                                                className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer transition-all ${formData.permissions.includes(perm.key)
-                                                    ? 'border-shifa-blue bg-shifa-blue/5'
-                                                    : 'border-slate-100 hover:border-slate-200'
-                                                    }`}
-                                            >
-                                                <input
-                                                    type="checkbox"
-                                                    checked={formData.permissions.includes(perm.key)}
-                                                    onChange={() => togglePermission(perm.key)}
-                                                    className="w-5 h-5 rounded accent-shifa-blue"
-                                                />
-                                                <span className="text-sm font-bold text-slate-700">{perm.label}</span>
-                                            </label>
+                                    <div className="space-y-8">
+                                        {permissionGroups.map(group => (
+                                            <div key={group.title} className="space-y-4">
+                                                <h4 className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] px-4">
+                                                    {group.title}
+                                                </h4>
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                                    {group.items.map(perm => (
+                                                        <label
+                                                            key={perm.key}
+                                                            className={`flex items-center gap-3 p-4 rounded-2xl border-2 cursor-pointer transition-all ${formData.permissions.includes(perm.key)
+                                                                ? 'border-shifa-blue bg-shifa-blue/5'
+                                                                : 'border-slate-50 hover:border-slate-100 bg-slate-50/30'
+                                                                }`}
+                                                        >
+                                                            <div className={`w-5 h-5 rounded flex items-center justify-center border-2 transition-all ${formData.permissions.includes(perm.key) ? 'bg-shifa-blue border-shifa-blue' : 'border-slate-200'}`}>
+                                                                {formData.permissions.includes(perm.key) && <CheckCircle2 className="w-3 h-3 text-white" />}
+                                                            </div>
+                                                            <input
+                                                                type="checkbox"
+                                                                checked={formData.permissions.includes(perm.key)}
+                                                                onChange={() => togglePermission(perm.key)}
+                                                                className="hidden"
+                                                            />
+                                                            <span className="text-sm font-bold text-slate-700">{perm.label}</span>
+                                                        </label>
+                                                    ))}
+                                                </div>
+                                            </div>
                                         ))}
                                     </div>
                                 </div>
+
 
                                 <div className="flex gap-4 pt-4">
                                     <Button

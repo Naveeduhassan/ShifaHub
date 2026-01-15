@@ -39,14 +39,35 @@ const UserSchema = new mongoose.Schema({
     type: [String],
     default: [],
     enum: [
-      'view_dashboard',
-      'manage_medicines',
-      'manage_sales',
-      'manage_suppliers',
-      'manage_customers',
-      'view_reports',
-      'manage_staff',
-      'delete_records'
+      // Basic Access
+      'view_dashboard',           // View dashboard statistics
+
+      // Inventory Management
+      'manage_medicines',         // Add, edit, delete medicines and batches
+      'view_inventory',           // View-only access to inventory
+
+      // Sales & Transactions
+      'manage_sales',             // Process sales transactions
+      'manage_returns',           // Process return transactions
+      'void_sales',               // Void/cancel sales (sensitive)
+
+      // Customer & Supplier Management
+      'manage_customers',         // Manage customer records
+      'manage_suppliers',         // Manage supplier records
+
+      // Financial & Reporting
+      'view_reports',             // View general business reports
+      'view_financial_reports',   // View profit/loss and financial data
+      'manage_expenses',          // Track and manage store expenses
+      'export_data',              // Export reports and data to CSV/PDF
+
+      // Staff & Administration
+      'manage_staff',             // Create, edit, delete staff accounts
+      'delete_records',           // Delete sensitive records (with audit trail)
+
+      // Advanced Features
+      'manage_settings',          // Modify store settings
+      'view_audit_logs'           // View audit logs (typically owner-only)
     ]
   },
   isActive: {

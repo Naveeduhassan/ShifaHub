@@ -49,6 +49,7 @@ import ProtectedRoute from './routes/ProtectedRoute';
 import PermissionRoute from './routes/PermissionRoute';
 import AdminRoute from './routes/AdminRoute';
 import StoreRoute from './routes/StoreRoute';
+import RoleRoute from './routes/RoleRoute';
 
 // Hooks
 import { useOfflineSync } from './hooks/useOfflineSync';
@@ -157,10 +158,11 @@ function App() {
               <Reports />
             </PermissionRoute>
           } />
+          {/* SECURITY: Audit logs restricted to owner role only */}
           <Route path="audit" element={
-            <PermissionRoute required="view_reports">
+            <RoleRoute allowedRoles={['owner']}>
               <AuditLogs />
-            </PermissionRoute>
+            </RoleRoute>
           } />
           <Route path="notifications" element={<Notifications />} />
           <Route path="subscription" element={<MySubscription />} />

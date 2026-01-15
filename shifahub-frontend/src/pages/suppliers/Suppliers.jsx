@@ -80,6 +80,15 @@ const Suppliers = () => {
         enabled: !!selectedSupplier && isDetailModalOpen
     });
 
+    const { data: medicines = [] } = useQuery({
+        queryKey: ['medicines-list'],
+        queryFn: async () => {
+            const res = await api.get('/medicine', { params: { limit: 1000 } });
+            return res.data.medicines || [];
+        }
+    });
+
+
     const addMutation = useMutation({
         mutationFn: (newSupplier) => api.post('/supplier', newSupplier),
         onSuccess: () => {
@@ -112,7 +121,11 @@ const Suppliers = () => {
 
 
     const addStockMutation = useMutation({
-        mutationFn: (stockInfo) => api.post(`/supplier/${selectedSupplier._id}/add-stock`, stockInfo),
+        mutationFn: (stockInfo) => api.post(`/supplier/${selectedSupplier._id}/add-stock`, {
+            ...stockInfo,
+            supplierId: selectedSupplier._id // Ensure supplierId is included in root
+        }),
+
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['suppliers'] });
             queryClient.invalidateQueries({ queryKey: ['supplier-history', selectedSupplier._id] });
@@ -139,26 +152,41 @@ const Suppliers = () => {
 
     const openAddStockModal = () => {
         setIsAddStockModalOpen(true);
-        setStockData({ medicines: [{ medicineId: '', quantity: '', purchasePrice: '' }] });
+        setStockData({
+            medicines: [{ medicineId: '', quantity: '', purchasePrice: '', salePrice: '', batchNumber: '', expiry: '' }],
+            invoiceNumber: '',
+            paidAmount: 0,
+            notes: ''
+        });
     };
+
 
     const addMedicineToStock = () => {
         setStockData({
-            medicines: [...stockData.medicines, { medicineId: '', quantity: '', purchasePrice: '' }]
+            ...stockData,
+            medicines: [...stockData.medicines, { medicineId: '', quantity: '', purchasePrice: '', salePrice: '', batchNumber: '', expiry: '' }]
         });
     };
+
 
     const removeMedicineFromStock = (index) => {
         if (stockData.medicines.length <= 1) return;
         const updatedMedicines = stockData.medicines.filter((_, i) => i !== index);
-        setStockData({ medicines: updatedMedicines });
+        setStockData({ ...stockData, medicines: updatedMedicines });
     };
 
     const updateMedicineStock = (index, field, value) => {
         const updatedMedicines = [...stockData.medicines];
         updatedMedicines[index][field] = value;
-        setStockData({ medicines: updatedMedicines });
+        setStockData({ ...stockData, medicines: updatedMedicines });
     };
+
+    const handleStockInputChange = (e) => {
+        const { name, value } = e.target;
+        setStockData(prev => ({ ...prev, [name]: value }));
+    };
+
+
 
     const validateForm = () => {
         const newErrors = {};
@@ -557,8 +585,8 @@ const Suppliers = () => {
                                 {[
                                     { id: 'overview', label: isRtl ? 'خلاصہ' : 'Business Insights', icon: Building2 },
                                     { id: 'medicines', label: (isRtl ? 'سپلائی کردہ دوائیں' : 'Supply Catalog'), icon: Package },
-                                    { id: 'medicines', label: (isRtl ? 'سپلائی کردہ دوائیں' : 'Supply Catalog'), icon: Package },
                                     { id: 'ledger', label: (isRtl ? 'کھاتہ' : 'Financial Ledger'), icon: Banknote }
+
                                 ].map(tab => (
                                     <button
                                         key={tab.id}
@@ -871,53 +899,106 @@ const Suppliers = () => {
 
                             <div className="flex-1 overflow-y-auto p-10 space-y-6">
                                 <div className="space-y-4">
+                                    <div className="grid grid-cols-2 gap-4 bg-slate-100/50 p-6 rounded-3xl border border-slate-200/50">
+                                        <Input
+                                            label="Invoice / Bill Number"
+                                            name="invoiceNumber"
+                                            value={stockData.invoiceNumber}
+                                            onChange={handleStockInputChange}
+                                            placeholder="e.g. INV-1023"
+                                        />
+                                        <Input
+                                            label="Paid Amount (Optional)"
+                                            name="paidAmount"
+                                            type="number"
+                                            value={stockData.paidAmount}
+                                            onChange={handleStockInputChange}
+                                            placeholder="Amount paid today"
+                                        />
+                                    </div>
+
                                     {stockData.medicines.map((med, index) => (
-                                        <div key={index} className="grid grid-cols-12 gap-4 p-4 bg-slate-50 rounded-2xl">
-                                            <div className="col-span-5">
-                                                <label className="text-xs font-black text-slate-500 uppercase tracking-wider block mb-2">Medicine</label>
-                                                <select
-                                                    value={med.medicineId}
-                                                    onChange={(e) => updateMedicineStock(index, 'medicineId', e.target.value)}
-                                                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-shifa-blue/20 focus:border-shifa-blue"
+                                        <div key={index} className="space-y-4 p-6 bg-slate-50 border border-slate-100 rounded-[2rem] relative group">
+                                            {stockData.medicines.length > 1 && (
+                                                <button
+                                                    onClick={() => removeMedicineFromStock(index)}
+                                                    className="absolute -top-2 -right-2 p-2 bg-rose-500 text-white rounded-full shadow-lg hover:bg-rose-600 transition-all opacity-0 group-hover:opacity-100 scale-75 group-hover:scale-100"
                                                 >
-                                                    <option value="">Select Medicine</option>
-                                                    {/* We would fetch medicines here */}
-                                                </select>
-                                            </div>
-                                            <div className="col-span-3">
-                                                <label className="text-xs font-black text-slate-500 uppercase tracking-wider block mb-2">Quantity</label>
-                                                <input
-                                                    type="number"
-                                                    value={med.quantity}
-                                                    onChange={(e) => updateMedicineStock(index, 'quantity', e.target.value)}
-                                                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-shifa-blue/20 focus:border-shifa-blue"
-                                                    placeholder="Quantity"
-                                                />
-                                            </div>
-                                            <div className="col-span-3">
-                                                <label className="text-xs font-black text-slate-500 uppercase tracking-wider block mb-2">Price</label>
-                                                <input
-                                                    type="number"
-                                                    step="0.01"
-                                                    value={med.purchasePrice}
-                                                    onChange={(e) => updateMedicineStock(index, 'purchasePrice', e.target.value)}
-                                                    className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-shifa-blue/20 focus:border-shifa-blue"
-                                                    placeholder="Price per unit"
-                                                />
-                                            </div>
-                                            <div className="col-span-1 flex items-end">
-                                                {stockData.medicines.length > 1 && (
-                                                    <button
-                                                        onClick={() => removeMedicineFromStock(index)}
-                                                        className="w-full p-3 bg-red-50 text-red-500 rounded-xl hover:bg-red-100 transition-colors"
+                                                    <X className="w-4 h-4" />
+                                                </button>
+                                            )}
+
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                <div className="col-span-full md:col-span-1">
+                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2 block">Select Medicine</label>
+                                                    <select
+                                                        value={med.medicineId}
+                                                        onChange={(e) => updateMedicineStock(index, 'medicineId', e.target.value)}
+                                                        className="w-full px-6 py-4 bg-white border border-slate-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue transition-all font-bold text-slate-700"
                                                     >
-                                                        <Trash2 className="w-5 h-5" />
-                                                    </button>
-                                                )}
+                                                        <option value="">Search Product...</option>
+                                                        {medicines.map(m => (
+                                                            <option key={m._id} value={m._id}>{m.name} ({m.genericName || 'N/A'})</option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2 block">Batch Number</label>
+                                                    <input
+                                                        type="text"
+                                                        value={med.batchNumber}
+                                                        onChange={(e) => updateMedicineStock(index, 'batchNumber', e.target.value)}
+                                                        className="w-full px-6 py-4 bg-white border border-slate-200 rounded-2xl focus:outline-none focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue transition-all font-bold text-slate-700"
+                                                        placeholder="e.g. B-992"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                                <div>
+                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2 block">Quantity</label>
+                                                    <input
+                                                        type="number"
+                                                        value={med.quantity}
+                                                        onChange={(e) => updateMedicineStock(index, 'quantity', e.target.value)}
+                                                        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none font-bold"
+                                                        placeholder="Qty"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2 block">P. Price</label>
+                                                    <input
+                                                        type="number"
+                                                        value={med.purchasePrice}
+                                                        onChange={(e) => updateMedicineStock(index, 'purchasePrice', e.target.value)}
+                                                        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none font-bold"
+                                                        placeholder="Cost"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2 block">S. Price</label>
+                                                    <input
+                                                        type="number"
+                                                        value={med.salePrice}
+                                                        onChange={(e) => updateMedicineStock(index, 'salePrice', e.target.value)}
+                                                        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none font-bold"
+                                                        placeholder="Retail"
+                                                    />
+                                                </div>
+                                                <div>
+                                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-2 block">Expiry</label>
+                                                    <input
+                                                        type="date"
+                                                        value={med.expiry}
+                                                        onChange={(e) => updateMedicineStock(index, 'expiry', e.target.value)}
+                                                        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-xl focus:outline-none font-bold"
+                                                    />
+                                                </div>
                                             </div>
                                         </div>
                                     ))}
                                 </div>
+
 
                                 <button
                                     type="button"
@@ -931,10 +1012,11 @@ const Suppliers = () => {
 
                             <div className="p-10 bg-slate-50 border-t border-slate-100 flex gap-4">
                                 <button
-                                    onClick={() => addStockMutation.mutate({ supplierId: selectedSupplier._id, medicines: stockData.medicines })}
+                                    onClick={() => addStockMutation.mutate(stockData)}
                                     disabled={addStockMutation.isPending}
                                     className="flex-1 bg-shifa-blue text-white font-black py-5 rounded-3xl hover:bg-blue-700 transition-all shadow-xl shadow-blue-500/10 active:scale-95 disabled:opacity-50"
                                 >
+
                                     {addStockMutation.isPending ? 'Adding Stock...' : 'Add Stock to Inventory'}
                                 </button>
                                 <button

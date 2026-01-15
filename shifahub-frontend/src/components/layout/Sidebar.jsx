@@ -90,7 +90,8 @@ const Sidebar = ({ isAdmin }) => {
             title: 'Management',
             items: [
                 { path: '/dashboard/reports', icon: BarChart3, label: 'reports', permission: 'view_reports' },
-                { path: '/dashboard/audit', icon: ShieldAlert, label: 'auditLogs', permission: 'view_reports' }, // ✅ Added Audit
+                // SECURITY: Audit logs only for owners, not staff
+                { path: '/dashboard/audit', icon: ShieldAlert, label: 'auditLogs', roles: ['owner'] },
                 { path: '/dashboard/staff', icon: Users, label: 'staff', permission: 'manage_staff' },
                 { path: '/dashboard/subscription', icon: CreditCard, label: 'subscription', roles: ['owner'] }, // Only owner manages subscription
             ].filter(hasPermission)

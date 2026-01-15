@@ -17,6 +17,8 @@ import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import Skeleton from '../../components/ui/Skeleton';
+
 import moment from 'moment';
 import InventoryReports from '../inventory/InventoryReports';
 
@@ -317,11 +319,12 @@ const Reports = () => {
 
     return (
         <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
             className={`space-y-8 ${isRtl ? 'font-urdu' : ''}`}
             dir={isRtl ? 'rtl' : 'ltr'}
         >
+
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
                 <div>
                     <h1 className="text-4xl font-black text-slate-900 tracking-tight flex items-center gap-3">
@@ -427,12 +430,17 @@ const Reports = () => {
                                 className={`p-6 ${stat.bg} ${stat.border} rounded-[2.5rem] border group hover:shadow-lg transition-all`}
                             >
                                 <p className="text-[10px] font-bold text-slate-600 mb-2 uppercase tracking-tight">{stat.label}</p>
-                                <p className={`text-xl font-black ${stat.color}`}>
-                                    {dailyLoading ? '...' : (stat.isCurrency === false ? (stat.value || 0) : formatCurrency(stat.value || 0))}
-                                </p>
+                                {dailyLoading ? (
+                                    <Skeleton width="100%" height="2rem" />
+                                ) : (
+                                    <p className={`text-xl font-black ${stat.color}`}>
+                                        {stat.isCurrency === false ? (stat.value || 0) : formatCurrency(stat.value || 0)}
+                                    </p>
+                                )}
                             </motion.div>
                         ))}
                     </div>
+
 
                     <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
                         <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/30">
@@ -443,9 +451,15 @@ const Reports = () => {
 
                             {profitLoading ? (
                                 <div className="space-y-4">
-                                    {[1, 2, 3].map(i => <div key={i} className="h-16 bg-slate-50 animate-pulse rounded-2xl" />)}
+                                    {[1, 2, 3].map(i => (
+                                        <div key={i} className="flex justify-between items-center p-5 bg-slate-50 rounded-2xl">
+                                            <Skeleton width="100px" height="1rem" />
+                                            <Skeleton width="120px" height="1.5rem" />
+                                        </div>
+                                    ))}
                                 </div>
                             ) : (
+
                                 <div className="space-y-4">
                                     <div className="flex justify-between items-center p-5 bg-slate-50 rounded-2xl">
                                         <span className="font-bold text-slate-600">{isRtl ? 'کل آمدنی' : 'Total Revenue'}</span>
@@ -471,9 +485,15 @@ const Reports = () => {
 
                             {expiryLoading ? (
                                 <div className="space-y-4">
-                                    {[1, 2, 3].map(i => <div key={i} className="h-16 bg-slate-50 animate-pulse rounded-2xl" />)}
+                                    {[1, 2, 3].map(i => (
+                                        <div key={i} className="flex justify-between items-center p-5 bg-slate-50 rounded-2xl">
+                                            <Skeleton width="100px" height="1rem" />
+                                            <Skeleton width="120px" height="1.5rem" />
+                                        </div>
+                                    ))}
                                 </div>
                             ) : (
+
                                 <div className="space-y-4">
                                     <div className="flex justify-between items-center p-5 bg-red-50 rounded-2xl border border-red-100">
                                         <span className="font-bold text-slate-600">{isRtl ? 'کل نقصان' : 'Financial Loss'}</span>
@@ -500,9 +520,24 @@ const Reports = () => {
 
                         {topSellingLoading ? (
                             <div className="space-y-3">
-                                {[1, 2, 3, 4, 5].map(i => <div key={i} className="h-16 bg-slate-50 animate-pulse rounded-2xl" />)}
+                                {[1, 2, 3, 4, 5].map(i => (
+                                    <div key={i} className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl">
+                                        <div className="flex items-center gap-4">
+                                            <Skeleton width="3rem" height="3rem" borderRadius="0.75rem" />
+                                            <div>
+                                                <Skeleton width="150px" height="1.2rem" className="mb-2" />
+                                                <Skeleton width="100px" height="0.8rem" />
+                                            </div>
+                                        </div>
+                                        <div className="text-right">
+                                            <Skeleton width="100px" height="1.5rem" className="mb-2 ml-auto" />
+                                            <Skeleton width="80px" height="0.8rem" className="ml-auto" />
+                                        </div>
+                                    </div>
+                                ))}
                             </div>
                         ) : topSelling?.topSellingMedicines?.length > 0 ? (
+
                             <div className="space-y-3">
                                 {topSelling.topSellingMedicines.map((medicine, index) => (
                                     <motion.div

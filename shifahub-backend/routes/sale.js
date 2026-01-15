@@ -10,7 +10,7 @@ router.use(protect, tenant);
 
 router.route('/')
   .post(checkPermission('manage_sales'), createSale)
-  .get(checkPermission('manage_sales'), getSales);
+  .get(checkPermission(['manage_sales', 'view_reports', 'view_dashboard']), getSales);
 
 router.post('/sync', checkPermission('manage_sales'), syncOfflineSales);
 router.get('/daily', checkPermission('view_reports'), getDailySalesReport);

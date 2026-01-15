@@ -31,7 +31,10 @@ const Login = () => {
                 navigate('/dashboard');
             }
         } catch (err) {
-            setError(err.response?.data?.msg || t('invalidLogin'));
+            // Priority: 1. Detailed Rate Limit Message, 2. General Message, 3. Default Validation Error
+            const rateLimitMsg = err.response?.data?.error?.message;
+            const generalMsg = err.response?.data?.msg;
+            setError(rateLimitMsg || generalMsg || t('invalidLogin'));
         } finally {
             setLoading(false);
         }

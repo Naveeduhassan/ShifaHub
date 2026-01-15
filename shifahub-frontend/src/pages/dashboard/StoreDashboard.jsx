@@ -19,6 +19,10 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
+import Skeleton from '../../components/ui/Skeleton';
+
+
 
 const StoreDashboard = () => {
     const { t, i18n } = useTranslation();
@@ -59,7 +63,27 @@ const StoreDashboard = () => {
         }
     });
 
+    // Handler for Run Expiry Check button
+    const handleExpiryCheck = async () => {
+        try {
+            const result = await refetchExpiringMedicines();
+            if (result.isSuccess) {
+                const count = result.data?.length || 0;
+                toast.success(
+                    count > 0
+                        ? `Found ${count} expiring medicine${count > 1 ? 's' : ''}`
+                        : 'No expiring medicines found',
+                    { duration: 3000 }
+                );
+            }
+        } catch (error) {
+            console.error('Expiry check error:', error);
+            toast.error('Failed to check expiring medicines. Please try again.');
+        }
+    };
+
     const isLoss = stats?.netProfit < 0;
+
 
     const statCards = [
         {
@@ -146,10 +170,19 @@ const StoreDashboard = () => {
 
                 <div className="bg-white px-6 py-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
                     <div className={isRtl ? 'text-left' : 'text-right'}>
-                        <p className="text-xs font-black text-slate-400 uppercase tracking-widest leading-none mb-1">{t('currentTime')}</p>
-                        <p className="text-lg font-black text-slate-900 leading-none">
-                            {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                        </p>
+                        {statsLoading ? (
+                            <>
+                                <Skeleton width="60px" height="0.6rem" className="mb-2" />
+                                <Skeleton width="80px" height="1.2rem" />
+                            </>
+                        ) : (
+                            <>
+                                <p className="text-xs font-black text-slate-400 uppercase tracking-widest leading-none mb-1">{t('currentTime')}</p>
+                                <p className="text-lg font-black text-slate-900 leading-none">
+                                    {new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </p>
+                            </>
+                        )}
                     </div>
                     <div className="w-10 h-10 bg-slate-50 rounded-xl flex items-center justify-center border border-slate-100">
                         <Clock className="text-slate-400 w-5 h-5" />
@@ -187,30 +220,44 @@ const StoreDashboard = () => {
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-6">
-                {statCards.map((stat, i) => (
-                    <motion.div
-                        key={i}
-                        whileHover={{ y: -5 }}
-                        className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-xl shadow-slate-200/40 relative overflow-hidden group cursor-pointer"
-                        onClick={() => navigate(stat.path)}
-                    >
-                        <div className={`absolute top-0 right-0 w-24 h-24 ${stat.bg} rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity`} />
-                        <div className="relative z-10">
+                {statsLoading ? (
+                    [1, 2, 3, 4, 5, 6].map((i) => (
+                        <div key={i} className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-xl shadow-slate-200/40">
                             <div className="flex items-center justify-between mb-6">
-                                <div className={`w-14 h-14 ${stat.bg} rounded-3xl flex items-center justify-center shadow-lg shadow-black/5`}>
-                                    <stat.icon className={`w-7 h-7 ${stat.color}`} />
-                                </div>
-                                <div className={`flex items-center gap-1 text-xs font-black uppercase tracking-wider ${stat.positive ? 'text-shifa-green' : 'text-slate-400'}`}>
-                                    {stat.positive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
-                                    {stat.delta}
-                                </div>
+                                <Skeleton circle width="3.5rem" height="3.5rem" borderRadius="1.5rem" />
+                                <Skeleton width="80px" height="1rem" />
                             </div>
-                            <p className="text-slate-500 font-bold text-sm uppercase tracking-widest">{stat.label}</p>
-                            <p className="text-2xl font-black text-slate-900 mt-1">{stat.value}</p>
+                            <Skeleton width="100px" height="0.8rem" className="mb-2" />
+                            <Skeleton width="150px" height="2rem" />
                         </div>
-                    </motion.div>
-                ))}
+                    ))
+                ) : (
+                    statCards.map((stat, i) => (
+                        <motion.div
+                            key={i}
+                            whileHover={{ y: -5 }}
+                            className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-xl shadow-slate-200/40 relative overflow-hidden group cursor-pointer"
+                            onClick={() => navigate(stat.path)}
+                        >
+                            <div className={`absolute top-0 right-0 w-24 h-24 ${stat.bg} rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity`} />
+                            <div className="relative z-10">
+                                <div className="flex items-center justify-between mb-6">
+                                    <div className={`w-14 h-14 ${stat.bg} rounded-3xl flex items-center justify-center shadow-lg shadow-black/5`}>
+                                        <stat.icon className={`w-7 h-7 ${stat.color}`} />
+                                    </div>
+                                    <div className={`flex items-center gap-1 text-xs font-black uppercase tracking-wider ${stat.positive ? 'text-shifa-green' : 'text-slate-400'}`}>
+                                        {stat.positive ? <ArrowUpRight className="w-4 h-4" /> : <ArrowDownRight className="w-4 h-4" />}
+                                        {stat.delta}
+                                    </div>
+                                </div>
+                                <p className="text-slate-500 font-bold text-sm uppercase tracking-widest">{stat.label}</p>
+                                <p className="text-2xl font-black text-slate-900 mt-1">{stat.value}</p>
+                            </div>
+                        </motion.div>
+                    ))
+                )}
             </div>
+
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 {/* Recent Activity */}
@@ -241,10 +288,25 @@ const StoreDashboard = () => {
                     <div className="space-y-4">
                         {activeTab === 'sales' ? (
                             salesLoading ? (
-                                <div className="space-y-3">
-                                    {[1, 2, 3, 4, 5].map(i => <div key={i} className="h-16 bg-slate-50 animate-pulse rounded-2xl" />)}
+                                <div className="space-y-4">
+                                    {[1, 2, 3, 4, 5].map(i => (
+                                        <div key={i} className="flex items-center justify-between p-4 rounded-3xl border border-slate-50">
+                                            <div className="flex items-center gap-4">
+                                                <Skeleton circle width="3rem" height="3rem" borderRadius="1rem" />
+                                                <div>
+                                                    <Skeleton width="150px" height="1rem" className="mb-2" />
+                                                    <Skeleton width="100px" height="0.6rem" />
+                                                </div>
+                                            </div>
+                                            <div className="text-right">
+                                                <Skeleton width="80px" height="1.2rem" className="mb-2 ml-auto" />
+                                                <Skeleton width="60px" height="0.6rem" className="ml-auto" />
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             ) : recentSales?.length > 0 ? (
+
                                 recentSales.map((sale) => (
                                     <div key={sale._id} className="flex items-center justify-between p-4 rounded-3xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100 group">
                                         <div className="flex items-center gap-4">
@@ -272,10 +334,25 @@ const StoreDashboard = () => {
                             )
                         ) : (
                             expensesLoading ? (
-                                <div className="space-y-3">
-                                    {[1, 2, 3, 4, 5].map(i => <div key={i} className="h-16 bg-slate-50 animate-pulse rounded-2xl" />)}
+                                <div className="space-y-4">
+                                    {[1, 2, 3, 4, 5].map(i => (
+                                        <div key={i} className="flex items-center justify-between p-4 rounded-3xl border border-slate-50">
+                                            <div className="flex items-center gap-4">
+                                                <Skeleton circle width="3rem" height="3rem" borderRadius="1rem" />
+                                                <div>
+                                                    <Skeleton width="150px" height="1rem" className="mb-2" />
+                                                    <Skeleton width="100px" height="0.6rem" />
+                                                </div>
+                                            </div>
+                                            <div className="text-right">
+                                                <Skeleton width="80px" height="1.2rem" className="mb-2 ml-auto" />
+                                                <Skeleton width="60px" height="0.6rem" className="ml-auto" />
+                                            </div>
+                                        </div>
+                                    ))}
                                 </div>
                             ) : recentExpenses?.length > 0 ? (
+
                                 recentExpenses.map((exp) => (
                                     <div key={exp._id} className="flex items-center justify-between p-4 rounded-3xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100 group">
                                         <div className="flex items-center gap-4">
@@ -314,10 +391,25 @@ const StoreDashboard = () => {
 
                     <div className="space-y-4">
                         {expiryLoading ? (
-                            <div className="space-y-3">
-                                {[1, 2, 3].map(i => <div key={i} className="h-20 bg-white/5 animate-pulse rounded-2xl" />)}
+                            <div className="space-y-4">
+                                {[1, 2, 3].map(i => (
+                                    <div key={i} className="p-5 bg-white/5 rounded-3xl border border-white/10">
+                                        <div className="flex gap-4">
+                                            <Skeleton width="3rem" height="3rem" className="bg-white/10" />
+                                            <div className="flex-1">
+                                                <Skeleton width="70%" height="1.2rem" className="mb-2 bg-white/10" />
+                                                <Skeleton width="40%" height="0.8rem" className="bg-white/10" />
+                                                <div className="flex items-center gap-4 mt-4">
+                                                    <Skeleton width="60px" height="0.6rem" className="bg-white/10" />
+                                                    <Skeleton width="60px" height="0.6rem" className="bg-white/10" />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
                             </div>
                         ) : expiringMedicines?.length > 0 ? (
+
                             expiringMedicines.map((med) => (
                                 <div
                                     key={`${med._id}-${med.batchNumber}`}
@@ -360,11 +452,26 @@ const StoreDashboard = () => {
                     </div>
 
                     <button
-                        onClick={() => refetchExpiringMedicines()}
+                        onClick={handleExpiryCheck}
                         disabled={expiryLoading}
-                        className="w-full mt-10 py-4 bg-white text-slate-900 rounded-2xl font-black uppercase tracking-widest text-sm hover:bg-slate-100 transition-colors disabled:opacity-50"
+                        className="w-full mt-10 py-4 bg-white text-slate-900 rounded-2xl font-black uppercase tracking-widest text-sm hover:bg-slate-100 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                     >
-                        {expiryLoading ? t('checking') : t('runExpiryCheck')}
+                        {expiryLoading ? (
+                            <>
+                                <motion.div
+                                    animate={{ rotate: 360 }}
+                                    transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+                                >
+                                    <Package className="w-5 h-5" />
+                                </motion.div>
+                                {t('checking', 'Checking...')}
+                            </>
+                        ) : (
+                            <>
+                                <AlertTriangle className="w-5 h-5" />
+                                {t('runExpiryCheck', 'Run Expiry Check')}
+                            </>
+                        )}
                     </button>
 
                 </div>
