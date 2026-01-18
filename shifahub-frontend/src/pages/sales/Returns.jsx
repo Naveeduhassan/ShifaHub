@@ -15,13 +15,17 @@ import {
     User,
     Calendar,
     RefreshCw,
-    Printer
+    Printer,
+    Zap,
+    X
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import toast from 'react-hot-toast';
+import BarcodeScanner from '../../components/shared/BarcodeScanner';
+
 
 const Returns = () => {
     const { t, i18n } = useTranslation();
@@ -38,6 +42,8 @@ const Returns = () => {
     const [manualRefundAmount, setManualRefundAmount] = useState(''); // Allow overriding refund
     const [returnType, setReturnType] = useState('Cash Return'); // ✅ Added state to fix ReferenceError
     const [showPreview, setShowPreview] = useState(false); // Debugging preview
+    const [showScanner, setShowScanner] = useState(false);
+
 
     // Fetch store info for receipt header
     const { data: store } = useQuery({
@@ -217,7 +223,7 @@ const Returns = () => {
                         className="bg-white p-8 rounded-[2.5rem] shadow-xl border border-slate-100"
                     >
                         <form onSubmit={handleSearch} className="flex gap-4 items-end">
-                            <div className="flex-1">
+                            <div className="flex-1 relative">
                                 <Input
                                     label={isRtl ? 'انوائس نمبر درج کریں' : 'Verify Invoice Number'}
                                     value={invoiceNumber}
@@ -225,10 +231,21 @@ const Returns = () => {
                                     placeholder="INV-XXXXXX"
                                     required
                                 />
+                                {store?.receiptSettings?.enableCameraScanner && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setShowScanner(true)}
+                                        className={`absolute ${isRtl ? 'left-4' : 'right-4'} top-[50px] p-2 bg-slate-100 text-slate-500 hover:text-shifa-blue rounded-xl transition-all`}
+                                        title="Scan QR Code"
+                                    >
+                                        <Zap className="w-5 h-5" />
+                                    </button>
+                                )}
                             </div>
                             <Button type="submit" className="mb-2 h-14 px-8 shadow-lg shadow-blue-50">
                                 <Search className="w-5 h-5 mr-2" /> {isRtl ? 'چیک کریں' : 'Search'}
                             </Button>
+
                         </form>
                     </motion.div>
 
@@ -641,8 +658,23 @@ const Returns = () => {
                     </div>
                 </div>
             </div>
+            {showScanner && (
+                <BarcodeScanner
+                    onScan={(text) => {
+                        setInvoiceNumber(text.replace('INV-', ''));
+                        // Automatically trigger search
+                        setTimeout(() => {
+                            const btn = document.querySelector('button[type="submit"]');
+                            btn?.click();
+                        }, 100);
+                    }}
+                    onClose={() => setShowScanner(false)}
+                    isRtl={isRtl}
+                />
+            )}
         </div>
     );
 };
 
 export default Returns;
+

@@ -58,7 +58,7 @@ const StoreDashboard = () => {
     const { data: expiringMedicines, isLoading: expiryLoading, refetch: refetchExpiringMedicines } = useQuery({
         queryKey: ['expiring-medicines'],
         queryFn: async () => {
-            const res = await api.get('/medicine/medicines/expiring');
+            const res = await api.get('/medicine/expiring');
             return res.data.medicines;
         }
     });

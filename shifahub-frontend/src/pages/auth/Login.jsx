@@ -58,8 +58,9 @@ const Login = () => {
                             whileHover={{ scale: 1.05, rotate: 5 }}
                             className="w-20 h-20 bg-linear-to-br from-shifa-blue to-shifa-green rounded-3xl flex items-center justify-center mb-6 shadow-xl shadow-shifa-blue/20"
                         >
-                            <img src="/src/assets/logo.jpeg" alt="Logo" className="w-14 h-14 rounded-2xl" />
+                            <img src="/src/assets/logo.jpeg" alt="Logo" loading="eager" className="w-14 h-14 rounded-2xl" />
                         </motion.div>
+
                         <h1 className="text-4xl font-black text-slate-800 tracking-tight">
                             {t('shifa')}<span className="text-shifa-green text-3xl font-bold ml-1">{t('hub')}</span>
                         </h1>

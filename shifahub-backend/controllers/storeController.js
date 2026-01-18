@@ -148,7 +148,7 @@ export const getStoreStats = async (req, res) => {
 
 // ✅ Update Store Settings (Owner Only)
 export const updateStoreSettings = async (req, res) => {
-    const { name, address, phone, alertDays, language } = req.body;
+    const { name, address, phone, alertDays, language, defaultReportRange, logoUrl, receiptSettings } = req.body;
     const storeId = req.storeId;
 
     try {
@@ -160,9 +160,15 @@ export const updateStoreSettings = async (req, res) => {
         if (phone) store.phone = phone;
         if (alertDays !== undefined) store.alertDays = alertDays;
         if (language) store.language = language;
+        if (defaultReportRange) store.defaultReportRange = defaultReportRange;
+        if (logoUrl !== undefined) store.logoUrl = logoUrl;
+        if (receiptSettings) {
+            store.receiptSettings = { ...store.receiptSettings, ...receiptSettings };
+        }
 
         await store.save();
         res.json({ msg: 'Store settings updated successfully', store });
+
     } catch (err) {
         console.error('Update Store Settings Error:', err.message);
         res.status(500).json({ msg: 'Server error' });

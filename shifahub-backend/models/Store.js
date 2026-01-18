@@ -56,10 +56,21 @@ const StoreSchema = new mongoose.Schema({
     type: Boolean,
     default: false
   },
+  logoUrl: { type: String, default: '' },
+  receiptSettings: {
+    footerMessage: { type: String, default: 'Medicines once sold cannot be returned without invoice.' },
+    showFooterMessage: { type: Boolean, default: true },
+    showLogo: { type: Boolean, default: true },
+    showQrCode: { type: Boolean, default: true },
+    enableCameraScanner: { type: Boolean, default: true },
+    enableHandheldScanner: { type: Boolean, default: true }
+  },
+
   isActive: {
     type: Boolean,
     default: true,
   },
+
   createdAt: {
     type: Date,
     default: Date.now,

@@ -88,7 +88,7 @@ const MedicineList = () => {
     const { data, isLoading } = useQuery({
         queryKey: ['medicines', searchTerm, filterCategory, specialFilter, sortConfig, page],
         queryFn: async () => {
-            const res = await api.get('/medicine/medicines', {
+            const res = await api.get('/medicine', {
                 params: {
                     q: searchTerm,
                     category: filterCategory !== 'all' ? filterCategory : undefined,
@@ -124,7 +124,7 @@ const MedicineList = () => {
 
     // Mutations
     const addMutation = useMutation({
-        mutationFn: (newMed) => api.post('/medicine/medicines', newMed),
+        mutationFn: (newMed) => api.post('/medicine', newMed),
         onSuccess: () => {
             queryClient.invalidateQueries(['medicines']);
             closeModal();
@@ -134,7 +134,7 @@ const MedicineList = () => {
     });
 
     const updateMutation = useMutation({
-        mutationFn: (updatedMed) => api.put(`/medicine/medicines/${updatedMed._id}`, updatedMed),
+        mutationFn: (updatedMed) => api.put(`/medicine/${updatedMed._id}`, updatedMed),
         onSuccess: () => {
             queryClient.invalidateQueries(['medicines']);
             closeModal();
@@ -144,7 +144,7 @@ const MedicineList = () => {
     });
 
     const deleteMutation = useMutation({
-        mutationFn: (id) => api.delete(`/medicine/medicines/${id}`),
+        mutationFn: (id) => api.delete(`/medicine/${id}`),
         onSuccess: () => {
             queryClient.invalidateQueries(['medicines']);
             alert('Medicine deleted successfully!');

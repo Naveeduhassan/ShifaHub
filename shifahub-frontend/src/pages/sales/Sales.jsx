@@ -23,14 +23,21 @@ import {
     Calculator,
     History,
     AlertCircle,
-    ShoppingBag
+    ShoppingBag,
+    Zap
 } from 'lucide-react';
+
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { v4 as uuidv4 } from 'uuid';
+import { QRCodeCanvas } from 'qrcode.react';
+import toast from 'react-hot-toast';
+
 import api from '../../utils/axios';
 import SalesHistory from './SalesHistory';
 import { saveOfflineSale } from '../../utils/offlineDb';
+import BarcodeScanner from '../../components/shared/BarcodeScanner';
+
 
 const Sales = () => {
     const { t, i18n } = useTranslation();
@@ -59,6 +66,8 @@ const Sales = () => {
     const [autoCreateCustomer, setAutoCreateCustomer] = useState(true);
     const [activeTab, setActiveTab] = useState(location.state?.tab || 'pos');
     const [saleToPrint, setSaleToPrint] = useState(null); // Dynamic print target
+    const [showScanner, setShowScanner] = useState(false);
+
 
     // Fetch store info for receipt header
     const { data: store } = useQuery({
@@ -199,6 +208,32 @@ const Sales = () => {
         }
         setSearchTerm('');
     };
+
+    const handleScan = async (decodedText) => {
+        try {
+            // Check if it's an Invoice QR Code (ShifaHub invoice IDs are usually long UUIDs or special formats)
+            // For now, let's assume if it contains 'invoice' or matches uuid format
+            if (decodedText.startsWith('INV-') || decodedText.length > 20) {
+                // If on Sales page, maybe we want to go to Returns or look it up?
+                // For Sales page, scanning an invoice usually means viewing details or returning.
+                navigate('/sales/returns', { state: { invoiceId: decodedText } });
+                return;
+            }
+
+            // Otherwise treat as Barcode for medicine
+            const res = await api.get('/medicine/search', { params: { q: decodedText } });
+            if (res.data.medicines && res.data.medicines.length > 0) {
+                const med = res.data.medicines[0];
+                addToCart({ ...med, salePrice: med.currentSalePrice || med.batches?.[0]?.salePrice || 0 });
+                toast.success(`${med.name} added to cart!`);
+            } else {
+                toast.error(isRtl ? 'میڈیسن نہیں ملی' : 'Medicine not found');
+            }
+        } catch (err) {
+            toast.error(isRtl ? 'اسکیننگ میں غلطی' : 'Scanning error');
+        }
+    };
+
 
     const updateQuantity = (id, batchNumber, unit, newQty) => {
         const qty = Math.max(0, parseInt(newQty) || 0); // Ensure non-negative
@@ -507,8 +542,35 @@ const Sales = () => {
                                 placeholder={t('searchPlaceholder', 'Search medicine name or scan barcode...')}
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
-                                className={`w-full ${isRtl ? 'pr-14 pl-6 text-right' : 'pl-16 pr-6'} py-6 bg-slate-50 border-2 border-transparent rounded-[2rem] text-xl text-slate-900 focus:outline-none focus:bg-white focus:border-shifa-blue/30 transition-all font-black placeholder:text-slate-300 shadow-inner group-hover:bg-slate-100/50`}
+                                onKeyDown={(e) => {
+                                    if (e.key === 'Enter' && store?.receiptSettings?.enableHandheldScanner && searchTerm.length > 3) {
+                                        // If exact match found or it looks like a barcode, auto-add
+                                        if (medicines && medicines.length === 1) {
+                                            const med = medicines[0];
+                                            addToCart({ ...med, salePrice: med.currentSalePrice || med.batches?.[0]?.salePrice || 0 });
+                                            setSearchTerm('');
+                                        } else if (searchTerm.match(/^\d+$/)) {
+                                            // Fallback for numeric only scans
+                                            handleScan(searchTerm);
+                                        }
+                                    }
+                                }}
+                                className={`w-full ${isRtl ? 'pr-14 pl-28 text-right' : 'pl-16 pr-28'} py-6 bg-slate-50 border-2 border-transparent rounded-[2rem] text-xl text-slate-900 focus:outline-none focus:bg-white focus:border-shifa-blue/30 transition-all font-black placeholder:text-slate-300 shadow-inner group-hover:bg-slate-100/50`}
                             />
+
+                            {/* Scan Button (Mobile/Tablet specific) */}
+                            {store?.receiptSettings?.enableCameraScanner && (
+                                <div className={`absolute inset-y-0 ${isRtl ? 'left-4' : 'right-4'} flex items-center gap-2`}>
+                                    <button
+                                        onClick={() => setShowScanner(true)}
+                                        className="p-3 bg-shifa-blue text-white rounded-2xl shadow-lg shadow-shifa-blue/20 hover:scale-105 transition-transform"
+                                        title="Open Camera Scanner"
+                                    >
+                                        <Zap className="w-6 h-6" />
+                                    </button>
+                                </div>
+                            )}
+
 
                             {/* Search Results Dropdown */}
                             <AnimatePresence>
@@ -1229,6 +1291,18 @@ const Sales = () => {
             {/* Hidden Thermal Sale Invoice (Only visible during print) */}
             <div id="thermal-receipt" className="hidden print:block">
                 <div style={{ textAlign: 'center', marginBottom: '2mm' }}>
+                    {store?.logoUrl && store?.receiptSettings?.showLogo && (
+                        <div style={{ marginBottom: '2mm' }}>
+                            <img
+                                src={`${api.defaults.baseURL.replace('/api', '')}${store.logoUrl}`}
+                                alt="logo"
+                                loading="eager"
+                                fetchPriority="high"
+                                style={{ width: '25mm', height: 'auto', maxHeight: '15mm', objectFit: 'contain' }}
+                            />
+
+                        </div>
+                    )}
                     <h2 style={{ fontSize: '12pt', fontWeight: 'bold', margin: '0 0 1pt 0' }}>{store?.name || 'SHIFA HUB PHARMACY'}</h2>
                     <p style={{ fontSize: '7.5pt', margin: '0' }}>{store?.address || 'Main Bazar Timergara'}</p>
                     <p style={{ fontSize: '7.5pt', margin: '0' }}>Phone: {store?.phone || '03XX-XXXXXXX'}</p>
@@ -1236,6 +1310,7 @@ const Sales = () => {
                     <div style={{ borderBottom: '1px dashed black', margin: '2mm 0' }}></div>
                     <h3 style={{ fontSize: '9pt', fontWeight: 'bold', margin: '1mm 0' }}>*** SALE INVOICE ***</h3>
                 </div>
+
 
                 <div style={{ fontSize: '7.5pt', marginBottom: '2mm', lineHeight: '1.2' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -1338,14 +1413,36 @@ const Sales = () => {
                         </div>
                     )}
 
+                    {store?.receiptSettings?.showQrCode && (
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '3mm', gap: '1mm' }}>
+                            <QRCodeCanvas
+                                value={`INV-${(saleToPrint || lastSale)?.invoiceNumber || (saleToPrint || lastSale)?._id}`}
+                                size={60}
+                                level="M"
+                            />
+                            <span style={{ fontSize: '6pt', color: '#666' }}>Scan to Verify Invoice</span>
+                        </div>
+                    )}
+
                     <div style={{ textAlign: 'center', marginTop: '4mm', fontSize: '7.5pt', borderTop: '0.2mm solid black', paddingTop: '1.5mm' }}>
-                        <p style={{ margin: '0', fontWeight: 'bold' }}>Thank You for Your Trust</p>
-                        <p style={{ margin: '0' }}>Powered by ShifaHub</p>
+                        {store?.receiptSettings?.showFooterMessage && store?.receiptSettings?.footerMessage ? (
+                            <p style={{ margin: '0 0 1mm 0', fontWeight: 'bold', whiteSpace: 'pre-line' }}>{store.receiptSettings.footerMessage}</p>
+                        ) : (
+                            <p style={{ margin: '0 0 1mm 0', fontWeight: 'bold' }}>Thank You for Your Trust</p>
+                        )}
+                        <p style={{ margin: '0', fontSize: '6pt' }}>Powered by ShifaHub</p>
                     </div>
                 </div>
             </div>
 
-        </div >
+            {showScanner && (
+                <BarcodeScanner
+                    onScan={handleScan}
+                    onClose={() => setShowScanner(false)}
+                    isRtl={isRtl}
+                />
+            )}
+        </div>
     );
 };
 

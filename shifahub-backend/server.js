@@ -121,6 +121,8 @@ startAlertsCron();
 app.use('/api/auth', authRoutes);
 app.use('/api/super-admin', superAdminRoutes);
 app.use('/api/store', storeRoutes);
+import logoUploadRoutes from './routes/logoUpload.js';
+app.use('/api/store', logoUploadRoutes);
 app.use('/api/medicine', medicineRoutes);
 app.use('/api/supplier', supplierRoutes);
 app.use('/api/customer', customerRoutes);
