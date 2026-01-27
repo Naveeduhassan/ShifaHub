@@ -1,5 +1,6 @@
 // cron/alerts.js
 import cron from 'node-cron';
+import mongoose from 'mongoose';
 import Store from '../models/Store.js';
 import Medicine from '../models/Medicine.js';
 import Notification from '../models/Notification.js';
@@ -13,6 +14,12 @@ let jobStarted = false;
 
 const runAlertsJob = async () => {
   console.log('⏰ Running daily alerts job logic...');
+
+  if (mongoose.connection.readyState !== 1) {
+    console.error('❌ Alert job skipped: Database not connected.');
+    return;
+  }
+
   try {
     const stores = await Store.find({ isActive: true });
 
@@ -37,23 +44,17 @@ const runAlertsJob = async () => {
         });
 
         if (!existingExpiry) {
-          const notif = await Notification.create({
+          await createNotification({
             storeId: store._id,
             recipientId: store.ownerId,
             type: 'expiry',
-            title: `${expiringMedicines.length} دوائیں جلد ختم ہو رہی ہیں`,
-            message: `ان دوائیوں کی میعاد ${store.alertDays} دنوں میں ختم ہو جائے گی۔`,
+            title: store.language === 'ur' ? `${expiringMedicines.length} دوائیں جلد ختم ہو رہی ہیں` : `${expiringMedicines.length} Medicines Expiring Soon`,
+            message: store.language === 'ur'
+              ? `ان دوائیوں کی میعاد ${store.alertDays} دنوں میں ختم ہو جائے گی۔`
+              : `These medicines will expire within ${store.alertDays} days.`,
             actionUrl: '/inventory?filter=expiring',
-            severity: 'warning',
-            read: false,
+            severity: 'warning'
           });
-
-          // Send Email to Owner
-          const owner = await User.findById(store.ownerId);
-          if (owner && owner.email) {
-            const template = getTemplate('expiry', notif);
-            await sendEmail(owner.email, template.subject, notif.message, template.html);
-          }
         }
       }
 

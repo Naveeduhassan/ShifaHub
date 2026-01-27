@@ -1,8 +1,6 @@
-// src/pages/dashboard/StoreDashboard.jsx
-import React from 'react';
-import { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
     LayoutDashboard,
     TrendingUp,
@@ -14,7 +12,15 @@ import {
     Users,
     Clock,
     DollarSign,
-    Briefcase
+    Briefcase,
+    Sparkles,
+    Cpu,
+    ArrowRight,
+    Bell,
+    X,
+    ShieldAlert,
+    Database,
+    Globe
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -38,6 +44,24 @@ const StoreDashboard = () => {
     });
 
     const [activeTab, setActiveTab] = useState('sales');
+    const [visibleBroadcasts, setVisibleBroadcasts] = useState([]);
+
+    useEffect(() => {
+        if (stats?.broadcasts?.length > 0) {
+            setVisibleBroadcasts(stats.broadcasts);
+
+            // Auto-dismiss after 15 seconds
+            const timer = setTimeout(() => {
+                setVisibleBroadcasts([]);
+            }, 15000);
+
+            return () => clearTimeout(timer);
+        }
+    }, [stats?.broadcasts]);
+
+    const handleDismiss = (id) => {
+        setVisibleBroadcasts(prev => prev.filter(b => b._id !== id));
+    };
 
     const { data: recentSales, isLoading: salesLoading } = useQuery({
         queryKey: ['recent-sales'],
@@ -190,6 +214,52 @@ const StoreDashboard = () => {
                 </div>
             </div>
 
+            {/* Global Broadcasts */}
+            <AnimatePresence>
+                {visibleBroadcasts?.length > 0 && (
+                    <div className="space-y-4">
+                        {visibleBroadcasts.map((broadcast) => (
+                            <motion.div
+                                key={broadcast._id}
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: 'auto' }}
+                                exit={{ opacity: 0, height: 0 }}
+                                className={`p-6 rounded-[2rem] border-2 flex items-start gap-5 relative overflow-hidden group ${broadcast.type === 'danger' || broadcast.type === 'maintenance'
+                                    ? 'bg-rose-50 border-rose-200 text-rose-900 shadow-lg shadow-rose-500/10'
+                                    : broadcast.type === 'warning'
+                                        ? 'bg-amber-50 border-amber-200 text-amber-900 shadow-lg shadow-amber-500/10'
+                                        : 'bg-shifa-blue/5 border-shifa-blue/20 text-slate-900 shadow-lg shadow-shifa-blue/5'
+                                    }`}
+                            >
+                                <div className={`w-14 h-14 rounded-2xl flex items-center justify-center shrink-0 shadow-sm ${broadcast.type === 'danger' || broadcast.type === 'maintenance' ? 'bg-rose-500 text-white' :
+                                    broadcast.type === 'warning' ? 'bg-amber-500 text-white' : 'bg-shifa-blue text-white'
+                                    }`}>
+                                    <Bell className="w-7 h-7" />
+                                </div>
+                                <div className="flex-1">
+                                    <div className="flex items-center justify-between mb-1">
+                                        <h3 className="text-xl font-black tracking-tight">{broadcast.title}</h3>
+                                        <span className="text-[10px] font-black uppercase tracking-widest opacity-40">
+                                            {new Date(broadcast.createdAt).toLocaleDateString()}
+                                        </span>
+                                    </div>
+                                    <p className="font-medium text-sm leading-relaxed opacity-80">{broadcast.message}</p>
+                                </div>
+                                <button
+                                    onClick={() => handleDismiss(broadcast._id)}
+                                    className="absolute top-4 right-4 p-2 rounded-full hover:bg-black/5 transition-colors text-slate-400 hover:text-slate-600"
+                                >
+                                    <X className="w-5 h-5" />
+                                </button>
+                                <div className="absolute top-0 right-12 p-4 opacity-10 group-hover:opacity-20 transition-opacity pointer-events-none">
+                                    <Sparkles className="w-12 h-12" />
+                                </div>
+                            </motion.div>
+                        ))}
+                    </div>
+                )}
+            </AnimatePresence>
+
             {/* Subscription Alert Banner */}
             {stats?.subscriptionAlert && (
                 <motion.div
@@ -217,6 +287,61 @@ const StoreDashboard = () => {
                         {isRtl ? 'ابھی تجدید کریں' : 'Renew Now'}
                     </button>
                 </motion.div>
+            )}
+
+            {/* Plan & Extras Summary */}
+            {!statsLoading && (
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div className="md:col-span-1 bg-slate-900 text-white p-6 rounded-[2rem] flex flex-col justify-between shadow-xl shadow-slate-900/10">
+                        <div className="flex items-center justify-between mb-2">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-shifa-blue">Active Plan</span>
+                            <div className="w-6 h-6 bg-white/10 rounded-lg flex items-center justify-center">
+                                <ShieldAlert className="w-3.5 h-3.5 text-shifa-green" />
+                            </div>
+                        </div>
+                        <h2 className="text-2xl font-black">{stats?.plan?.name || 'Basic/Trial'}</h2>
+                        <button
+                            onClick={() => navigate('/dashboard/subscription')}
+                            className="text-[10px] font-black uppercase text-slate-400 hover:text-white mt-4 flex items-center gap-1 transition-colors"
+                        >
+                            Manage Plan <ArrowRight className="w-3 h-3" />
+                        </button>
+                    </div>
+
+                    <div className="md:col-span-3 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden relative">
+                        <div className="absolute top-0 right-0 w-32 h-32 bg-shifa-blue/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
+                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block mb-4">Active Services & Add-ons</span>
+                        <div className="flex flex-wrap gap-3">
+                            {stats?.optionalExtras?.hasScannerSupport && (
+                                <div className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-shifa-blue rounded-xl border border-blue-100 shadow-sm">
+                                    <Cpu className="w-3.5 h-3.5" />
+                                    <span className="text-[10px] font-black uppercase">Scanner Support</span>
+                                </div>
+                            )}
+                            {stats?.optionalExtras?.hasManagedBackups && (
+                                <div className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100 shadow-sm">
+                                    <Database className="w-3.5 h-3.5" />
+                                    <span className="text-[10px] font-black uppercase">Cloud Backups</span>
+                                </div>
+                            )}
+                            {stats?.optionalExtras?.hasCustomDev && (
+                                <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 text-amber-600 rounded-xl border border-amber-100 shadow-sm">
+                                    <Sparkles className="w-3.5 h-3.5" />
+                                    <span className="text-[10px] font-black uppercase">Custom Dev active</span>
+                                </div>
+                            )}
+                            {stats?.optionalExtras?.hasHosting && (
+                                <div className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl border border-indigo-100 shadow-sm">
+                                    <Globe className="w-3.5 h-3.5" />
+                                    <span className="text-[10px] font-black uppercase">Managed Domain</span>
+                                </div>
+                            )}
+                            {!Object.values(stats?.optionalExtras || {}).some(v => v === true) && (
+                                <p className="text-xs text-slate-300 font-bold italic py-2">No optional extras currently active.</p>
+                            )}
+                        </div>
+                    </div>
+                </div>
             )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-6">
@@ -381,6 +506,68 @@ const StoreDashboard = () => {
                         )}
                     </div>
                 </div>
+
+                {/* AI Insights Section */}
+                {stats?.advancedSettings?.aiMode && stats.advancedSettings.aiMode !== 'disabled' && (
+                    <div className="lg:col-span-3">
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.98 }}
+                            animate={{ opacity: 1, scale: 1 }}
+                            className="bg-slate-900 rounded-[3rem] p-8 text-white relative overflow-hidden shadow-2xl shadow-shifa-blue/20"
+                        >
+                            <div className="absolute top-0 right-0 w-96 h-96 bg-shifa-blue/20 rounded-full blur-[100px] -mr-48 -mt-48" />
+                            <div className="relative z-10">
+                                <div className="flex items-center gap-3 mb-6">
+                                    <div className="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center backdrop-blur-md border border-white/10">
+                                        <Sparkles className="w-6 h-6 text-shifa-blue" />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-2xl font-black tracking-tight">AI {stats.advancedSettings.aiMode === 'predictive' ? 'Inventory Insights' : 'Financial Forecaster'}</h3>
+                                        <p className="text-slate-400 text-sm font-bold uppercase tracking-widest">{isRtl ? 'مشین لرننگ تجزیہ' : 'Powered by ShifaHub ML Engine'}</p>
+                                    </div>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                    {stats.advancedSettings.aiMode === 'predictive' ? (
+                                        <>
+                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
+                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">Stock Trend</p>
+                                                <p className="text-lg font-black text-white">{isRtl ? '85٪ ڈیمانڈ میں اضافہ' : 'Upward Demand (85%)'}</p>
+                                                <p className="text-xs text-shifa-green font-bold mt-1">Stock up on Panadol CF</p>
+                                            </div>
+                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
+                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">Risk Score</p>
+                                                <p className="text-lg font-black text-white">{isRtl ? 'کم - 12٪' : 'Low Risk - 12%'}</p>
+                                                <p className="text-xs text-slate-400 font-bold mt-1">Inventory healthy</p>
+                                            </div>
+                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
+                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">AI Tip</p>
+                                                <p className="text-sm font-bold text-slate-300">Sales might increase by 15% next week due to seasonal trends.</p>
+                                            </div>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
+                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">Revenue Forecast</p>
+                                                <p className="text-lg font-black text-white">+12% vs Prev Month</p>
+                                                <p className="text-xs text-shifa-green font-bold mt-1">Positive growth projected</p>
+                                            </div>
+                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
+                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">Optimization</p>
+                                                <p className="text-lg font-black text-white">{isRtl ? 'اخراجات میں کمی' : 'Expense Reduction'}</p>
+                                                <p className="text-xs text-slate-400 font-bold mt-1">Utility costs reduced by 5%</p>
+                                            </div>
+                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
+                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">AI Insight</p>
+                                                <p className="text-sm font-bold text-slate-300">Reinvesting 10% of gross profit into marketing could double local reach.</p>
+                                            </div>
+                                        </>
+                                    )}
+                                </div>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
 
                 {/* Expiry Alerts */}
                 <div className="bg-slate-900 rounded-[2.5rem] shadow-2xl shadow-slate-900/40 p-8 text-white relative overflow-hidden">

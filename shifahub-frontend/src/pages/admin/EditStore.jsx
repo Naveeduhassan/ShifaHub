@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 
 const EditStore = () => {
     const { id } = useParams();
@@ -26,8 +27,15 @@ const EditStore = () => {
         name: '',
         address: '',
         phone: '',
+        phone: '',
         isActive: true,
-        language: 'en'
+        language: 'en',
+        optionalExtras: {
+            hasScannerSupport: false,
+            hasCustomDev: false,
+            hasManagedBackups: false,
+            hasHosting: false
+        }
     });
 
     const { isLoading } = useQuery({
@@ -39,7 +47,13 @@ const EditStore = () => {
                 address: res.data.address,
                 phone: res.data.phone,
                 isActive: res.data.isActive,
-                language: res.data.language || 'en'
+                language: res.data.language || 'en',
+                optionalExtras: res.data.optionalExtras || {
+                    hasScannerSupport: false,
+                    hasCustomDev: false,
+                    hasManagedBackups: false,
+                    hasHosting: false
+                }
             });
             return res.data;
         }
@@ -48,20 +62,31 @@ const EditStore = () => {
     const updateStoreMutation = useMutation({
         mutationFn: (data) => api.put(`/super-admin/stores/${id}`, data),
         onSuccess: () => {
-            alert('Store updated successfully!');
+            toast.success('Store updated successfully!');
             navigate('/admin/stores');
         },
         onError: (err) => {
-            alert(`Error: ${err.response?.data?.msg || err.message}`);
+            toast.error(`Error: ${err.response?.data?.msg || err.message}`);
         }
     });
 
     const handleChange = (e) => {
         const { name, value, type, checked } = e.target;
-        setFormData({
-            ...formData,
-            [name]: type === 'checkbox' ? checked : value
-        });
+        if (name.startsWith('opt_')) {
+            const key = name.replace('opt_', '');
+            setFormData({
+                ...formData,
+                optionalExtras: {
+                    ...formData.optionalExtras,
+                    [key]: checked
+                }
+            });
+        } else {
+            setFormData({
+                ...formData,
+                [name]: type === 'checkbox' ? checked : value
+            });
+        }
     };
 
     const handleSubmit = (e) => {
@@ -206,6 +231,35 @@ const EditStore = () => {
 
                 {/* Sidebar Actions */}
                 <div className="space-y-8">
+                    <div className="bg-white p-8 rounded-[3rem] border border-slate-100 shadow-xl">
+                        <div className="flex items-center gap-2 mb-6 px-1">
+                            <Shield className="w-5 h-5 text-shifa-blue" />
+                            <h4 className="font-black text-slate-900">Optional Extras</h4>
+                        </div>
+                        <div className="space-y-4">
+                            {[
+                                { key: 'hasScannerSupport', label: 'Barcode Scanner Support', price: '25k' },
+                                { key: 'hasCustomDev', label: 'Custom Development', price: '10k+' },
+                                { key: 'hasManagedBackups', label: 'Managed Cloud Backups', price: '12k' },
+                                { key: 'hasHosting', label: 'Hosting & Domain', price: '15k' }
+                            ].map((item) => (
+                                <label key={item.key} className="flex items-center justify-between p-4 bg-slate-50 border border-slate-100 rounded-2xl cursor-pointer hover:border-shifa-blue transition-all group">
+                                    <div className="flex items-center gap-3">
+                                        <input
+                                            type="checkbox"
+                                            name={`opt_${item.key}`}
+                                            checked={formData.optionalExtras?.[item.key] || false}
+                                            onChange={handleChange}
+                                            className="w-5 h-5 rounded-lg border-2 border-slate-300 text-shifa-blue focus:ring-0 cursor-pointer"
+                                        />
+                                        <span className="text-sm font-bold text-slate-700 group-hover:text-slate-900">{item.label}</span>
+                                    </div>
+                                    <span className="text-[10px] font-black bg-white px-2 py-1 rounded-lg border border-slate-200 text-slate-400 uppercase">{item.price}</span>
+                                </label>
+                            ))}
+                        </div>
+                    </div>
+
                     <div className="bg-slate-900 p-8 rounded-[3rem] text-white shadow-2xl relative overflow-hidden">
                         <div className="absolute top-0 right-0 w-32 h-32 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
 
@@ -229,7 +283,7 @@ const EditStore = () => {
                                 ) : (
                                     <>
                                         <Save className="w-5 h-5" />
-                                        Update Store
+                                        Update Pharmacy
                                     </>
                                 )}
                             </button>

@@ -4,7 +4,7 @@ const AuditLogSchema = new mongoose.Schema({
     storeId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Store',
-        required: true
+        required: false // Allow null for Super Admin actions
     },
     staffId: {
         type: mongoose.Schema.Types.ObjectId,

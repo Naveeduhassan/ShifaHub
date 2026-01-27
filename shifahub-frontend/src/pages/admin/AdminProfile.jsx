@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 
@@ -54,7 +55,7 @@ const AdminProfile = () => {
         mutationFn: (data) => api.put('/auth/profile', data),
         onSuccess: () => {
             queryClient.invalidateQueries(['auth-user']);
-            alert(isRtl ? 'پروفائل سکس فلی اپ ڈیٹ ہو گئی ہے' : 'Profile updated successfully!');
+            toast.success(isRtl ? 'پروفائل سکس فلی اپ ڈیٹ ہو گئی ہے' : 'Profile updated successfully!');
             setFormData(prev => ({
                 ...prev,
                 currentPassword: '',
@@ -63,7 +64,7 @@ const AdminProfile = () => {
             }));
         },
         onError: (err) => {
-            alert(err.response?.data?.msg || 'Update failed');
+            toast.error(err.response?.data?.msg || 'Update failed');
         }
     });
 

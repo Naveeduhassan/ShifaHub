@@ -20,9 +20,9 @@ router.route('/:id')
   .delete(checkPermission('delete_records'), deleteSale);
 
 
-router.post('/:id/cancel', checkPermission('manage_sales'), cancelSale);
+router.post('/:id/cancel', checkPermission('void_sales'), cancelSale);
 
-router.post('/:id/return', checkPermission('manage_sales'), returnSale);
+router.post('/:id/return', checkPermission('manage_returns'), returnSale);
 
 router.get('/:id/pdf', checkPermission('manage_sales'), generateInvoicePDF);
 

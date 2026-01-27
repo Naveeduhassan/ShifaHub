@@ -317,6 +317,7 @@ export const startTrial = async (req, res) => {
             address,
             phone,
             ownerId: user._id,
+            ownerEmail: user.email, // ✅ Save for recovery
             subscriptionStatus: 'trial',
             isBlocked: false
         });

@@ -57,7 +57,10 @@ const MySubscription = () => {
         queryFn: async () => {
             const res = await api.get('/subscription/payments');
             return res.data;
-        }
+        },
+        staleTime: 5 * 60 * 1000, // 5 minutes cache
+        cacheTime: 10 * 60 * 1000, // 10 minutes retention
+        retry: 1
     });
 
     // Request manual payment

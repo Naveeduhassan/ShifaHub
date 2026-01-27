@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
     Settings as SettingsIcon,
+    LayoutDashboard,
     Store,
     MapPin,
     Phone,
@@ -21,7 +22,16 @@ import {
     Trash2,
     QrCode,
     MessageSquare,
-    Check
+    Check,
+    Users,
+    CreditCard,
+    TrendingUp,
+    AlertTriangle,
+    FileText,
+    Cpu,
+    Palette,
+    Globe,
+    Zap
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
@@ -35,6 +45,42 @@ const Settings = () => {
     const queryClient = useQueryClient();
     const [activeTab, setActiveTab] = useState('profile');
 
+    const TabButton = ({ id, icon, label }) => (
+        <button
+            onClick={() => setActiveTab(id)}
+            className={`w-full flex items-center gap-3 p-4 rounded-2xl font-black transition-all ${activeTab === id
+                ? 'bg-shifa-blue text-white shadow-lg shadow-shifa-blue/20'
+                : 'text-slate-500 hover:bg-slate-50'
+                }`}
+        >
+            {React.cloneElement(icon, { className: "w-5 h-5" })}
+            <span className="truncate">{label}</span>
+        </button>
+    );
+
+    const ToggleSwitch = ({ checked, onChange, label, sublabel, icon: Icon }) => (
+        <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
+            <div className="flex items-center gap-3">
+                {Icon && (
+                    <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
+                        <Icon className="w-5 h-5 text-shifa-blue" />
+                    </div>
+                )}
+                <div>
+                    <p className="text-sm font-black text-slate-800">{label}</p>
+                    {sublabel && <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{sublabel}</p>}
+                </div>
+            </div>
+            <button
+                type="button"
+                onClick={onChange}
+                className={`w-12 h-6 rounded-full transition-all relative ${checked ? 'bg-emerald-500' : 'bg-slate-300'}`}
+            >
+                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${checked ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
+            </button>
+        </div>
+    );
+
     // Role handling
     const token = localStorage.getItem('token');
     const payload = token ? JSON.parse(atob(token.split('.')[1])) : {};
@@ -43,9 +89,11 @@ const Settings = () => {
 
     const [formData, setFormData] = useState({
         name: '',
-
         address: '',
         phone: '',
+        whatsapp: '',
+        ntn: '',
+        currency: 'PKR',
         alertDays: 30,
         language: 'en',
         defaultReportRange: '1',
@@ -56,7 +104,37 @@ const Settings = () => {
             showLogo: true,
             showQrCode: true,
             enableCameraScanner: true,
-            enableHandheldScanner: true
+            enableHandheldScanner: true,
+            paperSize: 'thermal',
+            headerMessage: ''
+        },
+        inventorySettings: {
+            lowStockThreshold: 10,
+            expiryAlertDays: 30,
+            autoOutOfStock: true,
+            batchTracking: true
+        },
+        financialSettings: {
+            profitCalculationMethod: 'Average',
+            creditSaleLimit: 0,
+            taxPercentage: 0,
+            expenseCategories: ['Rent', 'Electricity', 'Salaries', 'Others']
+        },
+        notificationSettings: {
+            expiryAlerts: true,
+            lowStockAlerts: true,
+            emailAlerts: false,
+            whatsappAlerts: false,
+            dailySummary: true
+        },
+        advancedSettings: {
+            scannerMode: 'standard',
+            aiMode: 'disabled'
+        },
+        layout: 'sidebar',
+        brandingColors: {
+            primary: '#0ea5e9',
+            secondary: '#0f172a'
         }
     });
 
@@ -87,6 +165,9 @@ const Settings = () => {
                 name: store.name || '',
                 address: store.address || '',
                 phone: store.phone || '',
+                whatsapp: store.whatsapp || '',
+                ntn: store.ntn || '',
+                currency: store.currency || 'PKR',
                 alertDays: store.alertDays || 30,
                 language: store.language || 'en',
                 defaultReportRange: store.defaultReportRange || '1',
@@ -97,7 +178,37 @@ const Settings = () => {
                     showLogo: true,
                     showQrCode: true,
                     enableCameraScanner: true,
-                    enableHandheldScanner: true
+                    enableHandheldScanner: true,
+                    paperSize: 'thermal',
+                    headerMessage: ''
+                },
+                inventorySettings: store.inventorySettings || {
+                    lowStockThreshold: 10,
+                    expiryAlertDays: 30,
+                    autoOutOfStock: true,
+                    batchTracking: true
+                },
+                financialSettings: store.financialSettings || {
+                    profitCalculationMethod: 'Average',
+                    creditSaleLimit: 0,
+                    taxPercentage: 0,
+                    expenseCategories: ['Rent', 'Electricity', 'Salaries', 'Others']
+                },
+                notificationSettings: store.notificationSettings || {
+                    expiryAlerts: true,
+                    lowStockAlerts: true,
+                    emailAlerts: false,
+                    whatsappAlerts: false,
+                    dailySummary: true
+                },
+                advancedSettings: store.advancedSettings || {
+                    scannerMode: 'standard',
+                    aiMode: 'disabled'
+                },
+                layout: store.layout || 'sidebar',
+                brandingColors: store.brandingColors || {
+                    primary: '#0ea5e9',
+                    secondary: '#0f172a'
                 }
             });
             if (store.logoUrl) setLogoPreview(store.logoUrl);
@@ -152,12 +263,12 @@ const Settings = () => {
     const passwordMutation = useMutation({
         mutationFn: (data) => api.put('/auth/profile', data),
         onSuccess: () => {
-            alert(isRtl ? 'پاس ورڈ تبدیل ہو گیا ہے' : 'Password updated successfully!');
+            toast.success(isRtl ? 'پاس ورڈ تبدیل ہو گیا ہے' : 'Password updated successfully!');
             setSecurityData({ currentPassword: '', newPassword: '', confirmPassword: '' });
             setPasswordError('');
         },
         onError: (err) => {
-            alert(err.response?.data?.msg || 'Update failed');
+            toast.error(err.response?.data?.msg || 'Update failed');
         }
     });
 
@@ -203,62 +314,22 @@ const Settings = () => {
                 {/* Sidebar */}
                 <div className="space-y-4">
                     <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm space-y-2">
-                        <button
-                            onClick={() => setActiveTab('profile')}
-                            className={`w-full flex items-center gap-3 p-4 rounded-2xl font-black transition-all ${activeTab === 'profile'
-                                ? 'bg-shifa-blue text-white'
-                                : 'text-slate-500 hover:bg-slate-50'
-                                }`}
-                        >
-                            <Store className="w-5 h-5" />
-                            {isRtl ? 'اسٹور پروفائل' : 'Store Profile'}
-                        </button>
-                        {/* <button
-                            onClick={() => setActiveTab('notifications')}
-                            className={`w-full flex items-center gap-3 p-4 rounded-2xl font-bold transition-all ${activeTab === 'notifications'
-                                ? 'bg-shifa-blue text-white font-black'
-                                : 'text-slate-500 hover:bg-slate-50'
-                                }`}
-                        >
-                            <Bell className="w-5 h-5" />
-                            {isRtl ? 'اطلاعات کی ترتیبات' : 'Notifications'}
-                        </button> */}
-                        <button
-                            onClick={() => setActiveTab('security')}
-                            className={`w-full flex items-center gap-3 p-4 rounded-2xl font-bold transition-all ${activeTab === 'security'
-                                ? 'bg-shifa-blue text-white font-black'
-                                : 'text-slate-500 hover:bg-slate-50'
-                                }`}
-                        >
-                            <Shield className="w-5 h-5" />
-                            {isRtl ? 'سیکورٹی' : 'Security'}
-                        </button>
-
-
-                        {/* Branding - Only for Owner */}
+                        <TabButton id="profile" icon={<Store />} label={isRtl ? 'اسٹور پروفائل' : 'Store Profile'} />
+                        <TabButton id="security" icon={<Shield />} label={isRtl ? 'سیکورٹی' : 'Security'} />
                         {isOwner && (
-                            <button
-                                onClick={() => setActiveTab('branding')}
-                                className={`w-full flex items-center gap-3 p-4 rounded-2xl font-bold transition-all ${activeTab === 'branding'
-                                    ? 'bg-shifa-blue text-white font-black'
-                                    : 'text-slate-500 hover:bg-slate-50'
-                                    }`}
-                            >
-                                <ImageIcon className="w-5 h-5" />
-                                {isRtl ? 'برانڈنگ اور رسید' : 'Branding & Receipt'}
-                            </button>
-                        )}
-                        {isOwner && (
-                            <button
-                                onClick={() => setActiveTab('backups')}
-                                className={`w-full flex items-center gap-3 p-4 rounded-2xl font-bold transition-all ${activeTab === 'backups'
-                                    ? 'bg-shifa-blue text-white font-black'
-                                    : 'text-slate-500 hover:bg-slate-50'
-                                    }`}
-                            >
-                                <Database className="w-5 h-5" />
-                                {isRtl ? 'بیک اپ اور بحالی' : 'Backup & Restore'}
-                            </button>
+                            <>
+                                <TabButton id="staff" icon={<Users />} label={isRtl ? 'عملہ' : 'Staff'} />
+                                <TabButton id="branding" icon={<Palette />} label={isRtl ? 'برانڈنگ اور تھیم' : 'Branding & Theme'} />
+                                <TabButton id="inventory" icon={<Database />} label={isRtl ? 'انوینٹری' : 'Inventory'} />
+                                <TabButton id="finance" icon={<TrendingUp />} label={isRtl ? 'مالیات' : 'Finance'} />
+                                <TabButton id="notifications" icon={<Bell />} label={isRtl ? 'اطلاعات' : 'Notifications'} />
+                                <TabButton id="subscription" icon={<CreditCard />} label={isRtl ? 'سبسکرپشن' : 'Subscription'} />
+                                {store?.optionalExtras?.hasManagedBackups && (
+                                    <TabButton id="backups" icon={<Database />} label={isRtl ? 'بیک اپ' : 'Backup'} />
+                                )}
+                                <TabButton id="legal" icon={<FileText />} label={isRtl ? 'پالیسیاں' : 'Policies'} />
+                                <TabButton id="advanced" icon={<Zap />} label={isRtl ? 'ایڈوانسڈ' : 'Advanced'} />
+                            </>
                         )}
                     </div>
                 </div>
@@ -299,6 +370,38 @@ const Settings = () => {
                                             onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
                                             className={inputClasses}
                                             placeholder="e.g. 03001234567"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="space-y-3">
+                                    <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                        {isRtl ? 'واٹس ایپ' : 'WhatsApp'}
+                                    </label>
+                                    <div className="relative group">
+                                        <MessageSquare className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-shifa-blue transition-colors`} />
+                                        <input
+                                            type="tel"
+                                            value={formData.whatsapp}
+                                            onChange={(e) => setFormData({ ...formData, whatsapp: e.target.value })}
+                                            className={inputClasses}
+                                            placeholder="e.g. 03001234567"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div className="space-y-3">
+                                    <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                        {isRtl ? 'این ٹی این (اختیاری)' : 'NTN (Optional)'}
+                                    </label>
+                                    <div className="relative group">
+                                        <Shield className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-shifa-blue transition-colors`} />
+                                        <input
+                                            type="text"
+                                            value={formData.ntn}
+                                            onChange={(e) => setFormData({ ...formData, ntn: e.target.value })}
+                                            className={inputClasses}
+                                            placeholder="e.g. 1234567-8"
                                         />
                                     </div>
                                 </div>
@@ -399,19 +502,6 @@ const Settings = () => {
                         </form>
                     )}
 
-                    {activeTab === 'notifications' && (
-                        <div className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40">
-                            <div className="text-center py-20">
-                                <Bell className="w-16 h-16 text-slate-300 mx-auto mb-4" />
-                                <h3 className="text-xl font-black text-slate-800 mb-2">
-                                    {isRtl ? 'اطلاعات کی ترتیبات' : 'Notification Settings'}
-                                </h3>
-                                <p className="text-slate-500 font-bold">
-                                    {isRtl ? 'جلد آ رہا ہے' : 'Coming Soon'}
-                                </p>
-                            </div>
-                        </div>
-                    )}
 
                     {activeTab === 'security' && (
                         <div className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40 space-y-8">
@@ -556,6 +646,56 @@ const Settings = () => {
 
                             <div className="h-px bg-slate-100" />
 
+                            {/* Layout Selection */}
+                            <div className="space-y-6">
+                                <div>
+                                    <h3 className="text-xl font-black text-slate-800 flex items-center gap-2 mb-2">
+                                        <LayoutDashboard className="w-6 h-6 text-shifa-blue" />
+                                        {isRtl ? 'لی آؤٹ کا انداز' : 'Layout Preference'}
+                                    </h3>
+                                    <p className="text-slate-500 text-sm font-bold">
+                                        {isRtl ? 'اپنے ڈیش بورڈ کے لیے نیویگیشن کا انداز منتخب کریں' : 'Choose how you want to navigate your dashboard'}
+                                    </p>
+                                </div>
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                    <div
+                                        onClick={() => setFormData({ ...formData, layout: 'sidebar' })}
+                                        className={`cursor-pointer p-6 rounded-3xl border-2 transition-all group ${formData.layout === 'sidebar' ? 'border-shifa-blue bg-blue-50/50 ring-4 ring-shifa-blue/10' : 'border-slate-100 hover:border-slate-200 hover:bg-slate-50'}`}
+                                    >
+                                        <div className="flex gap-3 mb-4 opacity-50 group-hover:opacity-100 transition-opacity">
+                                            <div className={`w-1/4 h-24 rounded-lg border-2 ${formData.layout === 'sidebar' ? 'bg-blue-200 border-blue-300' : 'bg-slate-200 border-slate-300'}`}></div>
+                                            <div className="w-3/4 space-y-2">
+                                                <div className="h-4 w-full bg-slate-100 rounded"></div>
+                                                <div className="h-16 w-full bg-slate-100 rounded"></div>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center justify-between">
+                                            <p className={`font-black ${formData.layout === 'sidebar' ? 'text-shifa-blue' : 'text-slate-600'}`}>Sidebar Navigation</p>
+                                            {formData.layout === 'sidebar' && <Check className="w-5 h-5 text-shifa-blue" />}
+                                        </div>
+                                    </div>
+
+                                    <div
+                                        onClick={() => setFormData({ ...formData, layout: 'navbar' })}
+                                        className={`cursor-pointer p-6 rounded-3xl border-2 transition-all group ${formData.layout === 'navbar' ? 'border-shifa-blue bg-blue-50/50 ring-4 ring-shifa-blue/10' : 'border-slate-100 hover:border-slate-200 hover:bg-slate-50'}`}
+                                    >
+                                        <div className="space-y-3 mb-4 opacity-50 group-hover:opacity-100 transition-opacity">
+                                            <div className={`h-6 w-full rounded-lg border-2 ${formData.layout === 'navbar' ? 'bg-blue-200 border-blue-300' : 'bg-slate-200 border-slate-300'}`}></div>
+                                            <div className="flex gap-3">
+                                                <div className="h-16 w-full bg-slate-100 rounded"></div>
+                                            </div>
+                                        </div>
+                                        <div className="flex items-center justify-between">
+                                            <p className={`font-black ${formData.layout === 'navbar' ? 'text-shifa-blue' : 'text-slate-600'}`}>Top Navbar</p>
+                                            {formData.layout === 'navbar' && <Check className="w-5 h-5 text-shifa-blue" />}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="h-px bg-slate-100" />
+
                             {/* Receipt Settings Section */}
                             <div className="space-y-8">
                                 <div>
@@ -568,77 +708,123 @@ const Settings = () => {
                                     </p>
                                 </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                    <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
-                                                <ImageIcon className="w-5 h-5 text-shifa-blue" />
+                                {store?.optionalExtras?.hasScannerSupport && (
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
+                                                    <ImageIcon className="w-5 h-5 text-shifa-blue" />
+                                                </div>
+                                                <div>
+                                                    <p className="text-sm font-black text-slate-800">{isRtl ? 'لوگو دکھائیں' : 'Show Logo'}</p>
+                                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'رسید کے اوپر' : 'On Top of Receipt'}</p>
+                                                </div>
                                             </div>
-                                            <div>
-                                                <p className="text-sm font-black text-slate-800">{isRtl ? 'لوگو دکھائیں' : 'Show Logo'}</p>
-                                                <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'رسید کے اوپر' : 'On Top of Receipt'}</p>
-                                            </div>
+                                            <button
+                                                onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, showLogo: !prev.receiptSettings.showLogo } }))}
+                                                className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.showLogo ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                                            >
+                                                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.showLogo ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
+                                            </button>
                                         </div>
-                                        <button
-                                            onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, showLogo: !prev.receiptSettings.showLogo } }))}
-                                            className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.showLogo ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                                        >
-                                            <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.showLogo ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
-                                        </button>
-                                    </div>
 
-                                    <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
-                                                <QrCode className="w-5 h-5 text-shifa-blue" />
+                                        <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
+                                                    <QrCode className="w-5 h-5 text-shifa-blue" />
+                                                </div>
+                                                <div>
+                                                    <p className="text-sm font-black text-slate-800">{isRtl ? 'کیو آر کوڈ' : 'Invoice QR Code'}</p>
+                                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'رسید کی تصدیق کے لیے' : 'For Verification'}</p>
+                                                </div>
                                             </div>
-                                            <div>
-                                                <p className="text-sm font-black text-slate-800">{isRtl ? 'کیو آر کوڈ' : 'Invoice QR Code'}</p>
-                                                <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'رسید کی تصدیق کے لیے' : 'For Verification'}</p>
-                                            </div>
+                                            <button
+                                                onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, showQrCode: !prev.receiptSettings.showQrCode } }))}
+                                                className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.showQrCode ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                                            >
+                                                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.showQrCode ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
+                                            </button>
                                         </div>
-                                        <button
-                                            onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, showQrCode: !prev.receiptSettings.showQrCode } }))}
-                                            className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.showQrCode ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                                        >
-                                            <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.showQrCode ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
-                                        </button>
-                                    </div>
 
-                                    <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
-                                                <Phone className="w-5 h-5 text-shifa-blue" />
+                                        <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
+                                                    <Phone className="w-5 h-5 text-shifa-blue" />
+                                                </div>
+                                                <div>
+                                                    <p className="text-sm font-black text-slate-800">{isRtl ? 'موبائل کیمرہ اسکینر' : 'Mobile Cam Scanner'}</p>
+                                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'کیمرہ استعمال کریں' : 'Enable Camera Scan'}</p>
+                                                </div>
                                             </div>
-                                            <div>
-                                                <p className="text-sm font-black text-slate-800">{isRtl ? 'موبائل کیمرہ اسکینر' : 'Mobile Cam Scanner'}</p>
-                                                <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'کیمرہ استعمال کریں' : 'Enable Camera Scan'}</p>
-                                            </div>
+                                            <button
+                                                onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, enableCameraScanner: !prev.receiptSettings.enableCameraScanner } }))}
+                                                className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.enableCameraScanner ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                                            >
+                                                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.enableCameraScanner ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
+                                            </button>
                                         </div>
-                                        <button
-                                            onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, enableCameraScanner: !prev.receiptSettings.enableCameraScanner } }))}
-                                            className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.enableCameraScanner ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                                        >
-                                            <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.enableCameraScanner ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
-                                        </button>
-                                    </div>
 
-                                    <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
-                                        <div className="flex items-center gap-3">
-                                            <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
-                                                <Shield className="w-5 h-5 text-shifa-blue" />
+                                        <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
+                                            <div className="flex items-center gap-3">
+                                                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
+                                                    <Shield className="w-5 h-5 text-shifa-blue" />
+                                                </div>
+                                                <div>
+                                                    <p className="text-sm font-black text-slate-800">{isRtl ? 'ہینڈ ہیلڈ اسکینر' : 'Handheld Scanner'}</p>
+                                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'بیرونی ڈیوائس' : 'Hardware Optimization'}</p>
+                                                </div>
                                             </div>
-                                            <div>
-                                                <p className="text-sm font-black text-slate-800">{isRtl ? 'ہینڈ ہیلڈ اسکینر' : 'Handheld Scanner'}</p>
-                                                <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'بیرونی ڈیوائس' : 'Hardware Optimization'}</p>
-                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, enableHandheldScanner: !prev.receiptSettings.enableHandheldScanner } }))}
+                                                className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.enableHandheldScanner ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                                            >
+                                                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.enableHandheldScanner ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
+                                            </button>
                                         </div>
-                                        <button
-                                            onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, enableHandheldScanner: !prev.receiptSettings.enableHandheldScanner } }))}
-                                            className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.enableHandheldScanner ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                                        >
-                                            <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.enableHandheldScanner ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
-                                        </button>
+                                    </div>
+                                )}
+
+                                <div className="h-px bg-slate-100" />
+
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                                    <div className="space-y-3">
+                                        <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                            {isRtl ? 'بنیادی رنگ' : 'Primary Color'}
+                                        </label>
+                                        <div className="flex items-center gap-4">
+                                            <input
+                                                type="color"
+                                                value={formData.brandingColors.primary}
+                                                onChange={(e) => setFormData({ ...formData, brandingColors: { ...formData.brandingColors, primary: e.target.value } })}
+                                                className="w-12 h-12 rounded-xl border-0 p-0 cursor-pointer"
+                                            />
+                                            <input
+                                                type="text"
+                                                value={formData.brandingColors.primary}
+                                                onChange={(e) => setFormData({ ...formData, brandingColors: { ...formData.brandingColors, primary: e.target.value } })}
+                                                className={inputClasses}
+                                            />
+                                        </div>
+                                    </div>
+                                    <div className="space-y-3">
+                                        <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                            {isRtl ? 'ثانوی رنگ' : 'Secondary Color'}
+                                        </label>
+                                        <div className="flex items-center gap-4">
+                                            <input
+                                                type="color"
+                                                value={formData.brandingColors.secondary}
+                                                onChange={(e) => setFormData({ ...formData, brandingColors: { ...formData.brandingColors, secondary: e.target.value } })}
+                                                className="w-12 h-12 rounded-xl border-0 p-0 cursor-pointer"
+                                            />
+                                            <input
+                                                type="text"
+                                                value={formData.brandingColors.secondary}
+                                                onChange={(e) => setFormData({ ...formData, brandingColors: { ...formData.brandingColors, secondary: e.target.value } })}
+                                                className={inputClasses}
+                                            />
+                                        </div>
                                     </div>
                                 </div>
 
@@ -690,15 +876,316 @@ const Settings = () => {
                         </div>
                     )}
 
-                    {activeTab === 'backups' && (
+                    {activeTab === 'staff' && (
+                        <div className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40 space-y-8">
+                            <div className="text-center py-10">
+                                <Users className="w-16 h-16 text-shifa-blue mx-auto mb-4" />
+                                <h3 className="text-2xl font-black text-slate-800 mb-2">
+                                    {isRtl ? 'عملہ کی انتظامیہ' : 'Staff Management'}
+                                </h3>
+                                <p className="text-slate-500 font-bold mb-8">
+                                    {isRtl ? 'اپنے عملے کے ارکان، ان کے کردار اور اجازتوں کو یہاں سے مینیج کریں' : 'Manage your staff members, their roles, and permissions from the dedicated module.'}
+                                </p>
+                                <motion.button
+                                    whileHover={{ scale: 1.05 }}
+                                    whileTap={{ scale: 0.95 }}
+                                    onClick={() => window.location.href = '/dashboard/staff'}
+                                    className="bg-shifa-blue text-white px-8 py-4 rounded-2xl font-black uppercase tracking-widest text-sm shadow-xl shadow-shifa-blue/20 inline-flex items-center gap-3"
+                                >
+                                    <Users className="w-5 h-5" />
+                                    {isRtl ? 'عملہ مینیج کریں' : 'Go to Staff Management'}
+                                </motion.button>
+                            </div>
+                        </div>
+                    )}
 
+                    {activeTab === 'inventory' && (
+                        <form onSubmit={handleSubmit} className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40 space-y-8">
+                            <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                                <Database className="w-6 h-6 text-shifa-blue" />
+                                {isRtl ? 'انوینٹری کی ترتیبات' : 'Inventory Settings'}
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                                <div className="space-y-3">
+                                    <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                        {isRtl ? 'کم اسٹاک کی حد' : 'Low Stock Threshold'}
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={formData.inventorySettings.lowStockThreshold}
+                                        onChange={(e) => setFormData({ ...formData, inventorySettings: { ...formData.inventorySettings, lowStockThreshold: e.target.value } })}
+                                        className={inputClasses}
+                                    />
+                                </div>
+                                <div className="space-y-3">
+                                    <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                        {isRtl ? 'ایکسپائری وارننگ (دن)' : 'Expiry Warning Days'}
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={formData.inventorySettings.expiryAlertDays}
+                                        onChange={(e) => setFormData({ ...formData, inventorySettings: { ...formData.inventorySettings, expiryAlertDays: e.target.value } })}
+                                        className={inputClasses}
+                                    />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                <ToggleSwitch
+                                    label={isRtl ? 'خودکار آؤٹ آف اسٹاک' : 'Auto Out-of-Stock'}
+                                    sublabel={isRtl ? 'اسٹاک ختم ہونے پر چھپائیں' : 'Disable on zero stock'}
+                                    checked={formData.inventorySettings.autoOutOfStock}
+                                    onChange={() => setFormData({ ...formData, inventorySettings: { ...formData.inventorySettings, autoOutOfStock: !formData.inventorySettings.autoOutOfStock } })}
+                                    icon={AlertTriangle}
+                                />
+                                <ToggleSwitch
+                                    label={isRtl ? 'بیچ ٹریکنگ' : 'Batch Tracking'}
+                                    sublabel={isRtl ? 'ایکسپائری کے لیے ضروری' : 'Required for Expiry'}
+                                    checked={formData.inventorySettings.batchTracking}
+                                    onChange={() => setFormData({ ...formData, inventorySettings: { ...formData.inventorySettings, batchTracking: !formData.inventorySettings.batchTracking } })}
+                                    icon={Check}
+                                />
+                            </div>
+                            <div className="pt-6 border-t border-slate-100 flex justify-end">
+                                <button type="submit" className="bg-slate-900 text-white px-10 py-4 rounded-2xl font-black uppercase tracking-widest text-sm shadow-xl shadow-slate-900/10 flex items-center gap-3">
+                                    <Save className="w-5 h-5" /> {isRtl ? 'محفوظ کریں' : 'Save Inventory Settings'}
+                                </button>
+                            </div>
+                        </form>
+                    )}
+
+                    {activeTab === 'finance' && (
+                        <form onSubmit={handleSubmit} className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40 space-y-8">
+                            <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                                <TrendingUp className="w-6 h-6 text-shifa-blue" />
+                                {isRtl ? 'مالیاتی ترتیبات' : 'Financial Settings'}
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                                <div className="space-y-3">
+                                    <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                        {isRtl ? 'منافع کا حساب' : 'Profit Calculation Method'}
+                                    </label>
+                                    <select
+                                        value={formData.financialSettings.profitCalculationMethod}
+                                        onChange={(e) => setFormData({ ...formData, financialSettings: { ...formData.financialSettings, profitCalculationMethod: e.target.value } })}
+                                        className={inputClasses}
+                                    >
+                                        <option value="Average">Average Cost</option>
+                                        <option value="FIFO">FIFO (First-In, First-Out)</option>
+                                    </select>
+                                </div>
+                                <div className="space-y-3">
+                                    <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                        {isRtl ? 'ادھار کی حد' : 'Credit Sale Limit'}
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={formData.financialSettings.creditSaleLimit}
+                                        onChange={(e) => setFormData({ ...formData, financialSettings: { ...formData.financialSettings, creditSaleLimit: e.target.value } })}
+                                        className={inputClasses}
+                                    />
+                                </div>
+                                <div className="space-y-3">
+                                    <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                        {isRtl ? 'ٹیکس فیصد' : 'Tax Percentage (%)'}
+                                    </label>
+                                    <input
+                                        type="number"
+                                        value={formData.financialSettings.taxPercentage}
+                                        onChange={(e) => setFormData({ ...formData, financialSettings: { ...formData.financialSettings, taxPercentage: e.target.value } })}
+                                        className={inputClasses}
+                                    />
+                                </div>
+                                <div className="space-y-3">
+                                    <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                        {isRtl ? 'کرنسی' : 'Currency'}
+                                    </label>
+                                    <input
+                                        type="text"
+                                        value={formData.currency}
+                                        readOnly
+                                        className={`${inputClasses} bg-slate-100 cursor-not-allowed`}
+                                    />
+                                </div>
+                            </div>
+                            <div className="pt-6 border-t border-slate-100 flex justify-end">
+                                <button type="submit" className="bg-slate-900 text-white px-10 py-4 rounded-2xl font-black uppercase tracking-widest text-sm shadow-xl shadow-slate-900/10 flex items-center gap-3">
+                                    <Save className="w-5 h-5" /> {isRtl ? 'محفوظ کریں' : 'Save Financial Settings'}
+                                </button>
+                            </div>
+                        </form>
+                    )}
+
+                    {activeTab === 'notifications' && (
+                        <form onSubmit={handleSubmit} className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40 space-y-8">
+                            <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                                <Bell className="w-6 h-6 text-shifa-blue" />
+                                {isRtl ? 'اطلاعات کی ترتیبات' : 'Notification Settings'}
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                <ToggleSwitch
+                                    label={isRtl ? 'ایکسپائری الرٹس' : 'Expiry Alerts'}
+                                    sublabel={isRtl ? 'میڈیسن ایکسپائر ہونے پر' : 'When medicine expires'}
+                                    checked={formData.notificationSettings.expiryAlerts}
+                                    onChange={() => setFormData({ ...formData, notificationSettings: { ...formData.notificationSettings, expiryAlerts: !formData.notificationSettings.expiryAlerts } })}
+                                    icon={Bell}
+                                />
+                                <ToggleSwitch
+                                    label={isRtl ? 'کم اسٹاک الرٹس' : 'Low Stock Alerts'}
+                                    sublabel={isRtl ? 'اسٹاک ختم ہونے پر' : 'When stock is low'}
+                                    checked={formData.notificationSettings.lowStockAlerts}
+                                    onChange={() => setFormData({ ...formData, notificationSettings: { ...formData.notificationSettings, lowStockAlerts: !formData.notificationSettings.lowStockAlerts } })}
+                                    icon={AlertTriangle}
+                                />
+                                <ToggleSwitch
+                                    label={isRtl ? 'ای میل الرٹس' : 'Email Alerts'}
+                                    sublabel={isRtl ? 'اہم اطلاعات بذریعہ ای میل' : 'Critical alerts via email'}
+                                    checked={formData.notificationSettings.emailAlerts}
+                                    onChange={() => setFormData({ ...formData, notificationSettings: { ...formData.notificationSettings, emailAlerts: !formData.notificationSettings.emailAlerts } })}
+                                    icon={Globe}
+                                />
+                                <ToggleSwitch
+                                    label={isRtl ? 'روزانہ خلاصہ' : 'Daily Summary'}
+                                    sublabel={isRtl ? 'دن بھر کی کارکردگی' : 'Daily performance summary'}
+                                    checked={formData.notificationSettings.dailySummary}
+                                    onChange={() => setFormData({ ...formData, notificationSettings: { ...formData.notificationSettings, dailySummary: !formData.notificationSettings.dailySummary } })}
+                                    icon={Check}
+                                />
+                            </div>
+                            <div className="pt-6 border-t border-slate-100 flex justify-end">
+                                <button type="submit" className="bg-slate-900 text-white px-10 py-4 rounded-2xl font-black uppercase tracking-widest text-sm shadow-xl shadow-slate-900/10 flex items-center gap-3">
+                                    <Save className="w-5 h-5" /> {isRtl ? 'محفوظ کریں' : 'Save Notifications'}
+                                </button>
+                            </div>
+                        </form>
+                    )}
+
+                    {activeTab === 'subscription' && (
+                        <div className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40 space-y-8">
+                            <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                                <CreditCard className="w-6 h-6 text-shifa-blue" />
+                                {isRtl ? 'میرا پلان اور بلنگ' : 'Subscription & Plan'}
+                            </h3>
+
+                            <div className="bg-slate-50 p-8 rounded-3xl border border-slate-100 space-y-6">
+                                <div className="flex items-center justify-between">
+                                    <div>
+                                        <p className="text-sm font-black text-slate-500 uppercase tracking-widest">{isRtl ? 'موجودہ پلان' : 'Current Plan'}</p>
+                                        <p className="text-3xl font-black text-shifa-blue uppercase">{store?.subscriptionStatus || 'TRIAL'}</p>
+                                    </div>
+                                    <div className="text-right">
+                                        <p className="text-sm font-black text-slate-500 uppercase tracking-widest">{isRtl ? 'ایکسپائری ڈیٹ' : 'Expiry Date'}</p>
+                                        <p className="text-xl font-black text-slate-800">
+                                            {store?.subscriptionExpiryDate ? new Date(store.subscriptionExpiryDate).toLocaleDateString() : 'N/A'}
+                                        </p>
+                                    </div>
+                                </div>
+                                <div className="pt-4 border-t border-slate-200">
+                                    <motion.button
+                                        whileHover={{ scale: 1.02 }}
+                                        whileTap={{ scale: 0.98 }}
+                                        onClick={() => window.location.href = '/dashboard/subscription'}
+                                        className="w-full bg-slate-900 text-white py-4 rounded-2xl font-black uppercase tracking-widest text-sm shadow-xl shadow-slate-900/10 flex items-center justify-center gap-3"
+                                    >
+                                        <CreditCard className="w-5 h-5" />
+                                        {isRtl ? 'پلان اپ گریڈ کریں' : 'Upgrade Plan'}
+                                    </motion.button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'legal' && (
+                        <div className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40 space-y-8">
+                            <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                                <FileText className="w-6 h-6 text-shifa-blue" />
+                                {isRtl ? 'قانونی اور پالیسیاں' : 'Legal & Policies'}
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                {[
+                                    { label: isRtl ? 'شرائط و ضوابط' : 'Terms & Conditions', path: '/legal/terms' },
+                                    { label: isRtl ? 'پراویسی پالیسی' : 'Privacy Policy', path: '/legal/privacy' },
+                                    { label: isRtl ? 'ریفنڈ پالیسی' : 'Refund Policy', path: '/legal/refund' },
+                                    { label: isRtl ? 'سروس لیول ایگریمنٹ' : 'SLA', path: '/legal/sla' }
+                                ].map((policy, idx) => (
+                                    <button
+                                        key={idx}
+                                        onClick={() => window.open(policy.path, '_blank')}
+                                        className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100 font-bold text-slate-700 hover:bg-white hover:border-shifa-blue transition-all"
+                                    >
+                                        {policy.label}
+                                        <Globe className="w-4 h-4 text-slate-400" />
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
+                    {activeTab === 'advanced' && (
+                        <form onSubmit={handleSubmit} className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40 space-y-8">
+                            <h3 className="text-xl font-black text-slate-800 flex items-center gap-2">
+                                <Zap className="w-6 h-6 text-shifa-blue" />
+                                {isRtl ? 'ایڈوانسڈ ترتیبات' : 'Advanced Settings'}
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+                                <div className="space-y-3">
+                                    <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                        {isRtl ? 'اسکینر موڈ' : 'Scanner Mode'}
+                                    </label>
+                                    <div className="relative group">
+                                        <Zap className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-shifa-blue transition-colors`} />
+                                        <select
+                                            value={formData.advancedSettings.scannerMode}
+                                            onChange={(e) => setFormData({ ...formData, advancedSettings: { ...formData.advancedSettings, scannerMode: e.target.value } })}
+                                            className={inputClasses}
+                                        >
+                                            <option value="standard">{isRtl ? 'اسٹینڈرڈ (ڈیفالٹ)' : 'Standard (Default)'}</option>
+                                            <option value="pro">{isRtl ? 'پرو (تیز اسکین)' : 'Pro (Lens Fast Scan)'}</option>
+                                        </select>
+                                    </div>
+                                    <p className="text-[10px] text-slate-400 font-bold uppercase px-1">
+                                        {formData.advancedSettings.scannerMode === 'pro'
+                                            ? (isRtl ? 'پرو موڈ ہینڈ ہیلڈ اسکینرز کے لیے بہترین ہے' : 'Pro mode is optimized for high-speed handheld scanners')
+                                            : (isRtl ? 'عام استعمال کے لیے موزوں ہے' : 'Suitable for standard camera or manual entry')}
+                                    </p>
+                                </div>
+
+                                <div className="space-y-3">
+                                    <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
+                                        {isRtl ? 'اے آئی موڈ' : 'AI Insights Mode'}
+                                    </label>
+                                    <div className="relative group">
+                                        <Globe className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-shifa-blue transition-colors`} />
+                                        <select
+                                            value={formData.advancedSettings.aiMode}
+                                            onChange={(e) => setFormData({ ...formData, advancedSettings: { ...formData.advancedSettings, aiMode: e.target.value } })}
+                                            className={inputClasses}
+                                        >
+                                            <option value="disabled">{isRtl ? 'غیر فعال' : 'Disabled'}</option>
+                                            <option value="predictive">{isRtl ? 'پیش گوئی اسٹاک (AI)' : 'Predictive Stock (AI)'}</option>
+                                            <option value="financial">{isRtl ? 'مالیاتی پیشن گوئی' : 'Financial Forecaster'}</option>
+                                        </select>
+                                    </div>
+                                    <p className="text-[10px] text-slate-400 font-bold uppercase px-1">
+                                        {isRtl ? 'اسٹاک اور سیلز کا تجزیہ کرنے کے لیے ایڈوانسڈ ڈیٹا ماڈلز کا استعمال کریں' : 'Use advanced data models to analyze stock trends and sales'}
+                                    </p>
+                                </div>
+                            </div>
+                            <div className="pt-6 border-t border-slate-100 flex justify-end">
+                                <button type="submit" className="bg-slate-900 text-white px-10 py-4 rounded-2xl font-black uppercase tracking-widest text-sm shadow-xl shadow-slate-900/10 flex items-center gap-3">
+                                    <Save className="w-5 h-5" /> {isRtl ? 'محفوظ کریں' : 'Save Advanced Settings'}
+                                </button>
+                            </div>
+                        </form>
+                    )}
+
+                    {activeTab === 'backups' && (
                         <div className="bg-white p-10 rounded-[3rem] border border-slate-100 shadow-xl shadow-slate-200/40">
                             <BackupRestore isRtl={isRtl} />
                         </div>
                     )}
                 </div>
             </div>
-        </motion.div>
+        </motion.div >
     );
 };
 

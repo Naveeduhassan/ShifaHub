@@ -14,6 +14,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { format, isValid } from 'date-fns';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 
@@ -49,7 +50,9 @@ const SupplierLedgerTable = ({ supplierId }) => {
             queryClient.invalidateQueries({ queryKey: ['suppliers'] });
             setShowPaymentModal(false);
 
-            if (window.confirm('Payment recorded! Do you want to print the receipt?')) {
+            toast.success('Payment recorded successfully');
+
+            if (window.confirm('Do you want to print the receipt?')) {
                 handlePrintReceipt(response.data.ledgerEntry);
             }
 
@@ -62,7 +65,7 @@ const SupplierLedgerTable = ({ supplierId }) => {
             });
         },
         onError: (error) => {
-            alert(error.response?.data?.msg || 'Failed to record payment');
+            toast.error(error.response?.data?.msg || 'Failed to record payment');
         }
     });
 

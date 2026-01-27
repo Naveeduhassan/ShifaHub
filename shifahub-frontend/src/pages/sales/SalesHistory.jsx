@@ -14,6 +14,9 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
+import PermissionGuard from '../../components/shared/PermissionGuard';
+import { PERMISSIONS } from '../../constants/permissions';
 
 const SalesHistory = ({ isRtl, onPrint }) => {
     const [searchTerm, setSearchTerm] = useState('');
@@ -64,7 +67,7 @@ const SalesHistory = ({ isRtl, onPrint }) => {
             });
 
         if (itemsToReturn.length === 0) {
-            alert('Please select items to return');
+            toast.error('Please select items to return');
             return;
         }
 
@@ -73,12 +76,11 @@ const SalesHistory = ({ isRtl, onPrint }) => {
                 items: itemsToReturn,
                 reason: returnReason
             });
-            alert(`Return Processed Successfully by Staff ID: ${res.data.returnId || 'Unknown'}\nRecorded in Invoice & Audit Logs.`);
+            toast.success(`Return Processed Successfully by Staff ID: ${res.data.returnId || 'Unknown'}`);
             setIsReturnModalOpen(false);
             refetch();
         } catch (err) {
-            console.error(err);
-            alert(`Return Failed: ${err.response?.data?.msg || err.message}`);
+            toast.error(`Return Failed: ${err.response?.data?.msg || err.message}`);
         }
     };
 
@@ -100,8 +102,7 @@ const SalesHistory = ({ isRtl, onPrint }) => {
             link.parentNode.removeChild(link);
             window.URL.revokeObjectURL(url);
         } catch (error) {
-            console.error('Failed to download invoice:', error);
-            alert('Could not download the invoice. Please try again.');
+            toast.error('Could not download the invoice. Please try again.');
         }
     };
 
@@ -272,12 +273,14 @@ const SalesHistory = ({ isRtl, onPrint }) => {
                                                     )}
                                                     {/* Actions */}
                                                     <div className="flex gap-3 mt-4">
-                                                        <button
-                                                            onClick={() => handleReturnClick(sale)}
-                                                            className="flex-1 bg-white hover:bg-red-50 text-slate-700 hover:text-red-500 border border-slate-200 hover:border-red-200 py-3 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all"
-                                                        >
-                                                            <RotateCcw className="w-4 h-4" /> Return Items
-                                                        </button>
+                                                        <PermissionGuard permission={PERMISSIONS.MANAGE_RETURNS}>
+                                                            <button
+                                                                onClick={() => handleReturnClick(sale)}
+                                                                className="flex-1 bg-white hover:bg-red-50 text-slate-700 hover:text-red-500 border border-slate-200 hover:border-red-200 py-3 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all"
+                                                            >
+                                                                <RotateCcw className="w-4 h-4" /> Return Items
+                                                            </button>
+                                                        </PermissionGuard>
 
                                                         {/* Thermal Print Button */}
                                                         <button

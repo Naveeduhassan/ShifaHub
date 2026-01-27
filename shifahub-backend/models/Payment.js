@@ -78,7 +78,6 @@ const PaymentSchema = new mongoose.Schema({
 
 // ✅ Critical indexes for performance & uniqueness
 PaymentSchema.index({ storeId: 1, status: 1 });
-PaymentSchema.index({ transactionId: 1 }, { unique: true, sparse: true });
 PaymentSchema.index({ subscriptionId: 1 });
 
 export default mongoose.model('Payment', PaymentSchema);

@@ -22,29 +22,14 @@ export const submitContactForm = async (req, res) => {
         });
         await newMessage.save();
 
-        // 2. Send Email to Admin(s)
-        const superAdmins = await User.find({ role: 'superAdmin' });
-        const adminEmails = superAdmins.map(sa => sa.email).filter(e => !!e);
-
-        // Default admin email if no superAdmins found with emails
-        if (adminEmails.length === 0) {
-            adminEmails.push('naveedulhassan048@gmail.com');
-        }
-
-        const adminTemplate = getTemplate('info', {
+        // 2. Create Notification for Super Admin (This will auto-email them as per notificationService logic)
+        await createNotification({
+            role: 'superAdmin',
+            type: 'info',
             title: `New Contact Request: ${subject || 'General Inquiry'}`,
-            message: `
-        <strong>From:</strong> ${name} <br/>
-        <strong>Email:</strong> ${email} <br/>
-        <strong>Phone:</strong> ${phone || 'N/A'} <br/><br/>
-        <strong>Message:</strong><br/>
-        ${message}
-      `
+            message: `From: ${name} (${email}). Message: ${message}`,
+            actionUrl: '/super-admin/contacts'
         });
-
-        for (const adminEmail of adminEmails) {
-            await sendEmail(adminEmail, `[ShifaHub Support] ${subject || 'New Message'}`, message, adminTemplate.html);
-        }
 
         // 3. Send Confirmation Email to User
         const userTemplate = getTemplate('info', {
@@ -53,15 +38,6 @@ export const submitContactForm = async (req, res) => {
         });
 
         await sendEmail(email, 'ShifaHub: Message Received', 'We have received your message.', userTemplate.html);
-
-        // 4. Create Notification for Super Admin in dashboard
-        await createNotification({
-            role: 'superAdmin',
-            type: 'info',
-            title: 'New Contact Form Submission',
-            message: `${name} has sent a new message: "${subject || 'General Inquiry'}". Check your email or Contact Inbox for details.`,
-            sendEmail: false
-        });
 
         res.json({ msg: 'Message sent successfully', id: newMessage._id });
     } catch (err) {

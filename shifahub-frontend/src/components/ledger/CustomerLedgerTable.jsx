@@ -16,6 +16,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { format, isValid } from 'date-fns';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import Button from '../ui/Button';
@@ -54,8 +55,10 @@ const CustomerLedgerTable = ({ customerId }) => {
             queryClient.invalidateQueries({ queryKey: ['customers'] });
             setShowPaymentModal(false);
 
+            toast.success('Payment recorded successfully');
+
             // Pro Feature: Auto-show print option or just print
-            if (window.confirm('Payment recorded! Do you want to print the receipt now?')) {
+            if (window.confirm('Do you want to print the receipt now?')) {
                 handlePrintReceipt(response.data.ledgerEntry);
             }
 
@@ -68,7 +71,7 @@ const CustomerLedgerTable = ({ customerId }) => {
             });
         },
         onError: (error) => {
-            alert(error.response?.data?.msg || 'Failed to record payment. Please try again.');
+            toast.error(error.response?.data?.msg || 'Failed to record payment. Please try again.');
         }
     });
 
@@ -78,6 +81,7 @@ const CustomerLedgerTable = ({ customerId }) => {
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['ledger', customerId] });
             queryClient.invalidateQueries({ queryKey: ['customers'] });
+            toast.success('Entry reverted successfully');
         }
     });
 

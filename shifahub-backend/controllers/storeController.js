@@ -3,6 +3,7 @@ import Store from '../models/Store.js';
 import Sale from '../models/Sale.js';
 import Medicine from '../models/Medicine.js';
 import Expense from '../models/Expense.js'; // Import Expense
+import GlobalAnnouncement from '../models/GlobalAnnouncement.js';
 import mongoose from 'mongoose';
 
 // ✅ Get Store Dashboard Stats (Owner Only)
@@ -97,7 +98,9 @@ export const getStoreStats = async (req, res) => {
 
         // 4. Expiring Soon Count (within alertDays)
         const store = await Store.findById(storeId);
-        const alertThreshold = new Date(today.getTime() + (store.alertDays || 30) * 24 * 60 * 60 * 1000);
+        // 4. Inventory Alerts (Low Stock & Expiry)
+        const expiryDays = store.inventorySettings?.expiryAlertDays || store.alertDays || 30;
+        const alertThreshold = new Date(today.getTime() + expiryDays * 24 * 60 * 60 * 1000);
         const expiringCount = await Medicine.countDocuments({
             storeId,
             deleted: { $ne: true },
@@ -127,6 +130,15 @@ export const getStoreStats = async (req, res) => {
             }
         }
 
+        // 6. Global Announcements (Broadcasts)
+        const announcements = await GlobalAnnouncement.find({
+            isActive: true,
+            $or: [
+                { targetAudience: 'all' },
+                { targetAudience: store.subscriptionStatus === 'active' ? 'active_stores' : 'expired_stores' }
+            ]
+        }).sort({ createdAt: -1 }).limit(3);
+
         res.json({
             todaySales: todayRevenue,
             todayExpenses,
@@ -138,7 +150,11 @@ export const getStoreStats = async (req, res) => {
             lowStockCount,
             expiringCount,
             alertDays: store.alertDays,
-            subscriptionAlert
+            subscriptionAlert,
+            broadcasts: announcements, // Add announcements here
+            advancedSettings: store.advancedSettings,
+            branding: store.brandingColors,
+            name: store.name
         });
     } catch (err) {
         console.error('Store Stats Error:', err.message);
@@ -148,7 +164,13 @@ export const getStoreStats = async (req, res) => {
 
 // ✅ Update Store Settings (Owner Only)
 export const updateStoreSettings = async (req, res) => {
-    const { name, address, phone, alertDays, language, defaultReportRange, logoUrl, receiptSettings } = req.body;
+    const {
+        name, address, phone, alertDays, language, defaultReportRange,
+        layout, // ✅ Layout Preference
+        logoUrl, ntn, whatsapp, currency,
+        receiptSettings, inventorySettings, financialSettings,
+        notificationSettings, advancedSettings, brandingColors
+    } = req.body;
     const storeId = req.storeId;
 
     try {
@@ -160,10 +182,30 @@ export const updateStoreSettings = async (req, res) => {
         if (phone) store.phone = phone;
         if (alertDays !== undefined) store.alertDays = alertDays;
         if (language) store.language = language;
+        if (layout) store.layout = layout; // ✅ Update Layout
         if (defaultReportRange) store.defaultReportRange = defaultReportRange;
         if (logoUrl !== undefined) store.logoUrl = logoUrl;
+        if (ntn !== undefined) store.ntn = ntn;
+        if (whatsapp !== undefined) store.whatsapp = whatsapp;
+        if (currency) store.currency = currency;
+
         if (receiptSettings) {
-            store.receiptSettings = { ...store.receiptSettings, ...receiptSettings };
+            store.receiptSettings = { ...store.receiptSettings?.toObject(), ...receiptSettings };
+        }
+        if (inventorySettings) {
+            store.inventorySettings = { ...store.inventorySettings?.toObject(), ...inventorySettings };
+        }
+        if (financialSettings) {
+            store.financialSettings = { ...store.financialSettings?.toObject(), ...financialSettings };
+        }
+        if (notificationSettings) {
+            store.notificationSettings = { ...store.notificationSettings?.toObject(), ...notificationSettings };
+        }
+        if (advancedSettings) {
+            store.advancedSettings = { ...store.advancedSettings?.toObject(), ...advancedSettings };
+        }
+        if (brandingColors) {
+            store.brandingColors = { ...store.brandingColors?.toObject(), ...brandingColors };
         }
 
         await store.save();

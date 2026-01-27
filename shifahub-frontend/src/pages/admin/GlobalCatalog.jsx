@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 
 const GlobalCatalog = () => {
     const { t } = useTranslation();
@@ -70,9 +71,9 @@ const GlobalCatalog = () => {
             queryClient.invalidateQueries(['globalCompaniesEnriched']);
             setIsCompanyModalOpen(false);
             setCompanyForm({ name: '', code: '', country: 'Pakistan' });
-            alert('Company added to global catalog!');
+            toast.success('Company added to global catalog!');
         },
-        onError: (err) => alert(err.response?.data?.msg || 'Failed to add company')
+        onError: (err) => toast.error(err.response?.data?.msg || 'Failed to add company')
     });
 
     const addMedicineMutation = useMutation({
@@ -90,9 +91,9 @@ const GlobalCatalog = () => {
                 defaultAdvanceTax: 0,
                 defaultSaleTax: 0
             });
-            alert('Medicine added to global catalog!');
+            toast.success('Medicine added to global catalog!');
         },
-        onError: (err) => alert(err.response?.data?.msg || 'Failed to add medicine')
+        onError: (err) => toast.error(err.response?.data?.msg || 'Failed to add medicine')
     });
 
     const filteredCompanies = companies.filter(c =>

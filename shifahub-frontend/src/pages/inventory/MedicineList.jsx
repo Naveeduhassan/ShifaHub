@@ -34,6 +34,7 @@ import { useNavigate } from 'react-router-dom';
 import api from '../../utils/axios';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import toast from 'react-hot-toast';
 
 const MedicineList = () => {
     const { t, i18n } = useTranslation();
@@ -128,9 +129,9 @@ const MedicineList = () => {
         onSuccess: () => {
             queryClient.invalidateQueries(['medicines']);
             closeModal();
-            alert('Medicine added successfully!');
+            toast.success(isRtl ? 'دوا کامیابی کے ساتھ شامل کر دی گئی!' : 'Medicine added successfully!');
         },
-        onError: (err) => alert(err.response?.data?.msg || 'Failed to add medicine')
+        onError: (err) => toast.error(err.response?.data?.msg || 'Failed to add medicine')
     });
 
     const updateMutation = useMutation({
@@ -138,18 +139,18 @@ const MedicineList = () => {
         onSuccess: () => {
             queryClient.invalidateQueries(['medicines']);
             closeModal();
-            alert('Medicine updated successfully!');
+            toast.success(isRtl ? 'دوا کامیابی کے ساتھ اپ ڈیٹ کر دی گئی!' : 'Medicine updated successfully!');
         },
-        onError: (err) => alert(err.response?.data?.msg || 'Failed to update medicine')
+        onError: (err) => toast.error(err.response?.data?.msg || 'Failed to update medicine')
     });
 
     const deleteMutation = useMutation({
         mutationFn: (id) => api.delete(`/medicine/${id}`),
         onSuccess: () => {
             queryClient.invalidateQueries(['medicines']);
-            alert('Medicine deleted successfully!');
+            toast.success(isRtl ? 'دوا کامیابی کے ساتھ حذف کر دی گئی!' : 'Medicine deleted successfully!');
         },
-        onError: (err) => alert(err.response?.data?.msg || 'Failed to delete medicine')
+        onError: (err) => toast.error(err.response?.data?.msg || 'Failed to delete medicine')
     });
 
     const importCompanyMutation = useMutation({
@@ -158,9 +159,9 @@ const MedicineList = () => {
             queryClient.invalidateQueries(['medicines']);
             setIsImportModalOpen(false);
             setSelectedCompanyId('');
-            alert(res.data.msg || 'Import successful!');
+            toast.success(res.data.msg || 'Import successful!');
         },
-        onError: (err) => alert(err.response?.data?.msg || 'Failed to import medicines')
+        onError: (err) => toast.error(err.response?.data?.msg || 'Failed to import medicines')
     });
 
     // Keyboard Shortcuts
@@ -204,7 +205,7 @@ const MedicineList = () => {
     const handlePrintReorder = () => {
         try {
             if (!data?.medicines || data.medicines.length === 0) {
-                alert('No low stock items found to print.');
+                toast.error('No low stock items found to print.');
                 return;
             }
 
@@ -249,7 +250,7 @@ const MedicineList = () => {
             doc.save(`Reorder_List_${new Date().toISOString().split('T')[0]}.pdf`);
         } catch (error) {
             console.error('PDF Generation Error:', error);
-            alert('Failed to generate PDF. Check console for details.');
+            toast.error('Failed to generate PDF. Check console for details.');
         }
     };
 

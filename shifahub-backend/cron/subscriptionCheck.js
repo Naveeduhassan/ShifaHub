@@ -1,15 +1,23 @@
 // cron/subscriptionCheck.js
 import cron from 'node-cron';
+import mongoose from 'mongoose';
 import Subscription from '../models/Subscription.js';
 import Store from '../models/Store.js';
 import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 import { sendEmail, getTemplate } from '../services/emailService.js';
+import { createNotification } from '../services/notificationService.js';
 
 let jobStarted = false;
 
 const runSubscriptionCheck = async () => {
   console.log('📆 Running subscription expiry check logic...');
+
+  if (mongoose.connection.readyState !== 1) {
+    console.error('❌ Subscription check skipped: Database not connected.');
+    return;
+  }
+
   try {
     const now = new Date();
 
@@ -31,7 +39,7 @@ const runSubscriptionCheck = async () => {
       });
 
       if (!existing) {
-        const notif = await Notification.create({
+        await createNotification({
           storeId: sub.storeId._id,
           recipientId: sub.storeId.ownerId,
           type: 'subscription-expiring',
@@ -40,12 +48,6 @@ const runSubscriptionCheck = async () => {
           actionUrl: '/subscription',
           severity: 'warning'
         });
-
-        const owner = await User.findById(sub.storeId.ownerId);
-        if (owner && owner.email) {
-          const template = getTemplate('subscription-expiring', notif);
-          await sendEmail(owner.email, template.subject, notif.message, template.html);
-        }
       }
     }
 
@@ -64,7 +66,7 @@ const runSubscriptionCheck = async () => {
       });
 
       if (!existingToday) {
-        const notif = await Notification.create({
+        await createNotification({
           storeId: sub.storeId._id,
           recipientId: sub.storeId.ownerId,
           type: 'subscription-expiring',
@@ -73,12 +75,6 @@ const runSubscriptionCheck = async () => {
           actionUrl: '/subscription',
           severity: 'warning'
         });
-
-        const owner = await User.findById(sub.storeId.ownerId);
-        if (owner && owner.email) {
-          const template = getTemplate('subscription-expiring', notif);
-          await sendEmail(owner.email, template.subject, notif.message, template.html);
-        }
       }
     }
 
@@ -102,7 +98,7 @@ const runSubscriptionCheck = async () => {
       });
 
       const store = await Store.findById(sub.storeId);
-      await Notification.create({
+      await createNotification({
         storeId: sub.storeId,
         recipientId: store.ownerId,
         type: 'grace-period-started',
@@ -134,7 +130,7 @@ const runSubscriptionCheck = async () => {
         store.isBlocked = true;
         await store.save();
 
-        await Notification.create({
+        await createNotification({
           storeId: store._id,
           recipientId: store.ownerId,
           type: 'trial-ended',
@@ -143,12 +139,6 @@ const runSubscriptionCheck = async () => {
           actionUrl: '/subscription',
           severity: 'critical'
         });
-
-        const owner = await User.findById(store.ownerId);
-        if (owner && owner.email) {
-          const t = getTemplate('trial_ended', { storeName: store.name });
-          await sendEmail(owner.email, t.subject, 'Your free trial has ended', t.html);
-        }
       }
     }
 
@@ -172,7 +162,7 @@ const createTrialReminder = async (store, daysLeft) => {
       ? `آپ کا مفت ٹرائل 7 دن میں ختم ہو جائے گا۔ اب وقت ہے کہ آپ اپنے پسندیدہ پلان کا انتخاب کریں!`
       : `صرف 3 دن باقی! آپ کا ٹرائل ختم ہونے والا ہے۔ اپنی خدمات جاری رکھنے کے لیے آج ہی اپ گریڈ کریں۔`;
 
-    const notif = await Notification.create({
+    await createNotification({
       storeId: store._id,
       recipientId: store.ownerId,
       type: 'trial-reminder',
@@ -181,16 +171,6 @@ const createTrialReminder = async (store, daysLeft) => {
       actionUrl: '/subscription',
       severity: 'warning'
     });
-
-    const owner = await User.findById(store.ownerId);
-    if (owner && owner.email) {
-      const template = getTemplate('trial_reminder', {
-        storeName: store.name,
-        daysLeft,
-        message: notif.message
-      });
-      await sendEmail(owner.email, template.subject, notif.message, template.html);
-    }
   }
 };
 

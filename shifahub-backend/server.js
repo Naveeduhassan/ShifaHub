@@ -9,6 +9,8 @@ import rateLimit from 'express-rate-limit';
 import { startSubscriptionCron } from './cron/subscriptionCheck.js';
 import { startAnalyticsCron } from './cron/analyticsAlerts.js';
 import { startBackupCron } from './cron/backup.js';
+import { maintenanceCheck } from './middleware/maintenance.js';
+import { start as startAlertsCron } from './cron/alerts.js';
 
 // Load environment variables
 dotenv.config();
@@ -16,6 +18,7 @@ dotenv.config();
 // Import routes
 import authRoutes from './routes/auth.js';
 import superAdminRoutes from './routes/superAdmin.js';
+import legalRoutes from './routes/legal.js';
 import storeRoutes from './routes/store.js';
 import medicineRoutes from './routes/medicine.js';
 import supplierRoutes from './routes/supplier.js';
@@ -30,6 +33,10 @@ import analyticsRoutes from './routes/analytics.js';
 import expenseRoutes from './routes/expense.js';
 import ledgerRoutes from './routes/ledger.js';
 import backupRoutes from './routes/backup.js';
+import logoUploadRoutes from './routes/logoUpload.js';
+import returnRoutes from './routes/return.js';
+import auditRoutes from './routes/audit.js';
+import path from 'path';
 
 // Initialize Express app
 const app = express();
@@ -46,7 +53,7 @@ app.use(
         connectSrc: ["'self'", "http://localhost:5000", "https://shifahub.pk", "https://app.shifahub.pk"],
       },
     },
-    crossOriginResourcePolicy: { policy: "cross-origin" }, // ✅ Fix ERR_BLOCKED_BY_RESPONSE for images
+    crossOriginResourcePolicy: { policy: "cross-origin" },
   })
 );
 
@@ -54,114 +61,79 @@ app.use(
 app.use(
   cors({
     origin: [
-      'http://localhost:5173', // Vite
-      'https://shifahub.pk',   // Public website
-      'https://app.shifahub.pk' // Main app
+      'http://localhost:5173',
+      'https://shifahub.pk',
+      'https://app.shifahub.pk'
     ],
     credentials: true,
   })
 );
 
-// Rate Limiting - Professional Implementation
+// Rate Limiting
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 100 requests per windowMs
-  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
-
-  // Professional error handler
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
   handler: (req, res) => {
     const retryAfter = Math.ceil(req.rateLimit.resetTime / 1000 - Date.now() / 1000);
     const minutes = Math.ceil(retryAfter / 60);
-
     res.status(429).json({
       success: false,
       msg: 'Too many requests. Please slow down.',
       error: {
         code: 'RATE_LIMIT_EXCEEDED',
         message: `You have exceeded the ${req.rateLimit.limit} requests limit. Please try again in ${minutes} minute${minutes > 1 ? 's' : ''}.`,
-        retryAfter: retryAfter, // seconds
-        limit: req.rateLimit.limit,
-        remaining: req.rateLimit.remaining,
+        retryAfter: retryAfter,
         resetTime: new Date(req.rateLimit.resetTime).toISOString()
       }
     });
   },
-
-  // Skip successful requests from rate limiting (optional - more lenient)
-  skipSuccessfulRequests: false,
-
-  // Skip failed requests (don't count 4xx/5xx responses)
-  skipFailedRequests: false,
 });
 
 app.use('/api/', limiter);
-
-
-// Logging
 app.use(morgan('dev'));
-
-// Body parsing
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true }));
-
-// Database connection
-connectDB();
-
-// Start cron jobs
-startSubscriptionCron();
-startAnalyticsCron();
-startBackupCron();
-
-// Import and start alerts cron (make sure alerts.js exports a `start` function)
-import { start as startAlertsCron } from './cron/alerts.js';
-startAlertsCron();
 
 // API Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/super-admin', superAdminRoutes);
-app.use('/api/store', storeRoutes);
-import logoUploadRoutes from './routes/logoUpload.js';
+app.use('/api/legal', legalRoutes);
+app.use('/api/store', maintenanceCheck, storeRoutes);
 app.use('/api/store', logoUploadRoutes);
-app.use('/api/medicine', medicineRoutes);
-app.use('/api/supplier', supplierRoutes);
-app.use('/api/customer', customerRoutes);
-import returnRoutes from './routes/return.js';
-
-// ... (existing codes)
-
-app.use('/api/sale', saleRoutes);
-app.use('/api/return', returnRoutes); // ✅ Register Return Routes
+app.use('/api/medicine', maintenanceCheck, medicineRoutes);
+app.use('/api/supplier', maintenanceCheck, supplierRoutes);
+app.use('/api/customer', maintenanceCheck, customerRoutes);
+app.use('/api/sale', maintenanceCheck, saleRoutes);
+app.use('/api/return', maintenanceCheck, returnRoutes);
 app.use('/api/notifications', notificationRoutes);
-app.use('/api/staff', staffRoutes);
-app.use('/api/report', reportRoutes);
+app.use('/api/staff', maintenanceCheck, staffRoutes);
+app.use('/api/report', maintenanceCheck, reportRoutes);
 app.use('/api/subscription', subscriptionRoutes);
 app.use('/api/payment', paymentRoutes);
-app.use('/api/analytics', analyticsRoutes);
-app.use('/api/expenses', expenseRoutes);
-import auditRoutes from './routes/audit.js';
+app.use('/api/analytics', maintenanceCheck, analyticsRoutes);
+app.use('/api/expenses', maintenanceCheck, expenseRoutes);
+app.use('/api/ledger', maintenanceCheck, ledgerRoutes);
+app.use('/api/audit', auditRoutes);
+app.use('/api/backups', backupRoutes);
 
-// ... 
-app.use('/api/ledger', ledgerRoutes);
-app.use('/api/audit', auditRoutes); // ✅ Register Audit Routes
-app.use('/api/backups', backupRoutes); // ✅ Register Backup Routes
-
-// ✅ Serve Static Uploads
-import path from 'path';
+// Static Uploads
 const __dirname = path.resolve();
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// Health Check Endpoint
+// Health Check
 app.get('/health', (req, res) => {
   res.status(200).json({
     status: 'OK',
     name: 'ShifaHub Backend',
     uptime: process.uptime(),
     timestamp: new Date().toISOString(),
+    dbState: mongoose.connection.readyState === 1 ? 'Connected' : 'Disconnected'
   });
 });
 
-// ========== 404 Handler (MUST BE LAST) ==========
+// handlers
 app.use((req, res) => {
   res.status(404).json({
     success: false,
@@ -171,7 +143,6 @@ app.use((req, res) => {
   });
 });
 
-// ========== Global Error Handler ==========
 app.use((err, req, res, next) => {
   console.error('❌ Global Error:', err.stack || err.message);
   res.status(500).json({
@@ -181,20 +152,38 @@ app.use((err, req, res, next) => {
   });
 });
 
-// Start server
-const PORT = process.env.PORT || 5000;
-const server = app.listen(PORT, () => {
-  console.log(`🚀 ShifaHub Backend running on port ${PORT}`);
-  console.log(`🌐 API Base URL: http://localhost:${PORT}/api`);
-});
+// Database connection & Server Start
+import mongoose from 'mongoose';
+const startServer = async () => {
+  try {
+    await connectDB();
 
-// Graceful shutdown
-process.on('SIGTERM', () => {
-  console.log('👋 SIGTERM received. Shutting down gracefully...');
-  server.close(() => {
-    console.log('💥 Server closed.');
-    process.exit(0);
-  });
-});
+    // Start background tasks only after DB is live
+    startSubscriptionCron();
+    startAnalyticsCron();
+    startBackupCron();
+    startAlertsCron();
 
-export default server;
+    const PORT = process.env.PORT || 5000;
+    const serverInstance = app.listen(PORT, () => {
+      console.log(`🚀 ShifaHub Backend running on port ${PORT}`);
+      console.log(`🌐 API Base URL: http://localhost:${PORT}/api`);
+    });
+
+    process.on('SIGTERM', () => {
+      console.log('👋 SIGTERM received. Shutting down gracefully...');
+      serverInstance.close(() => {
+        console.log('💥 Server closed.');
+        process.exit(0);
+      });
+    });
+
+  } catch (err) {
+    console.error('❌ Failed to start server:', err.message);
+    process.exit(1);
+  }
+};
+
+startServer();
+
+export default app;

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Activity, Mail, Lock, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import toast from 'react-hot-toast';
 import api from '../../utils/axios';
 
 const Login = () => {
@@ -25,16 +26,19 @@ const Login = () => {
             localStorage.setItem('token', res.data.token);
             const payload = JSON.parse(atob(res.data.token.split('.')[1]));
 
+            toast.success(isRtl ? 'لاگ ان کامیاب!' : 'Login successful!');
+
             if (payload.role === 'superAdmin') {
                 navigate('/admin/stores');
             } else {
                 navigate('/dashboard');
             }
         } catch (err) {
-            // Priority: 1. Detailed Rate Limit Message, 2. General Message, 3. Default Validation Error
             const rateLimitMsg = err.response?.data?.error?.message;
             const generalMsg = err.response?.data?.msg;
-            setError(rateLimitMsg || generalMsg || t('invalidLogin'));
+            const finalMsg = rateLimitMsg || generalMsg || t('invalidLogin');
+            setError(finalMsg);
+            toast.error(finalMsg);
         } finally {
             setLoading(false);
         }

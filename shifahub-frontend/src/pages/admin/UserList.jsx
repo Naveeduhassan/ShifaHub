@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { User, Mail, Shield, Building, Edit, Trash2, Search, X, Plus } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 
 const UserList = () => {
     const [users, setUsers] = useState([]);
@@ -43,9 +44,9 @@ const UserList = () => {
             try {
                 await api.delete(`/super-admin/users/${id}`);
                 setUsers(users.filter(user => user._id !== id));
+                toast.success('User deleted successfully');
             } catch (err) {
-                console.error('Error deleting user:', err);
-                alert('Failed to delete user');
+                toast.error('Failed to delete user');
             }
         }
     };
@@ -61,9 +62,9 @@ const UserList = () => {
             await api.put(`/super-admin/users/${editingUser._id}`, editingUser);
             setIsEditModalOpen(false);
             fetchData();
+            toast.success('User updated successfully');
         } catch (err) {
-            console.error('Error updating user:', err);
-            alert('Failed to update user');
+            toast.error('Failed to update user');
         }
     };
 
@@ -74,9 +75,9 @@ const UserList = () => {
             setIsCreateModalOpen(false);
             setNewUser({ name: '', email: '', password: '', role: 'staff', storeId: '' });
             fetchData();
+            toast.success('User created successfully');
         } catch (err) {
-            console.error('Error creating user:', err);
-            alert(err.response?.data?.msg || 'Failed to create user');
+            toast.error(err.response?.data?.msg || 'Failed to create user');
         }
     };
 

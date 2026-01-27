@@ -23,13 +23,18 @@ import {
     Menu,
     ChevronLeft,
     X,
-    MessageSquareMore
+    MessageSquareMore,
+    Scale,
+    BookOpen,
+    Database
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useSubscription } from '../../hooks/useSubscription';
 
-const Sidebar = ({ isAdmin }) => {
+const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
     const { t, i18n } = useTranslation();
     const isRtl = i18n.language === 'ur';
+    const { checkFeature, store } = useSubscription();
 
     // Get current auth data
     const auth = JSON.parse(atob(localStorage.getItem('token').split('.')[1]));
@@ -39,10 +44,20 @@ const Sidebar = ({ isAdmin }) => {
     // Helper to check permission
     const hasPermission = (item) => {
         // Owner/SuperAdmin sees everything
-        if (userRole === 'owner' || userRole === 'superAdmin') return true;
+        if (userRole === 'owner' || userRole === 'superAdmin') {
+            // But still filter by feature/extra if strictly defined
+            if (item.extra && !store?.optionalExtras?.[item.extra]) return false;
+            return true;
+        }
 
         // If specific permissions required
         if (item.permission && !userPermissions.includes(item.permission)) return false;
+
+        // If specific feature required (SaaS Layer)
+        if (item.feature && !checkFeature(item.feature)) return false;
+
+        // If optional extra required
+        if (item.extra && !store?.optionalExtras?.[item.extra]) return false;
 
         // If roles specified (legacy check)
         if (item.roles && !item.roles.includes(userRole)) return false;
@@ -52,14 +67,39 @@ const Sidebar = ({ isAdmin }) => {
 
     const menuGroups = isAdmin ? [
         {
-            title: 'systemManagement',
+            title: 'platformHub',
             items: [
-                { path: '/admin/stores', icon: Store, label: 'stores' },
-                { path: '/admin/users', icon: Users, label: 'users' },
-                { path: '/admin/subscriptions', icon: CreditCard, label: 'subscriptions' },
-                { path: '/admin/payments', icon: DollarSign, label: 'payments' },
+                { path: '/admin/stores', icon: Store, label: 'pharmacies' },
+                { path: '/admin/users', icon: Users, label: 'allUsers' },
+                { path: '/admin/team', icon: ShieldAlert, label: 'internalTeam' },
+            ]
+        },
+        {
+            title: 'subscriptionRevenue',
+            items: [
+                { path: '/admin/plans', icon: CreditCard, label: 'revenueAndPlans' },
+                { path: '/admin/payments', icon: DollarSign, label: 'paymentQueue' },
+                { path: '/admin/subscriptions', icon: BarChart3, label: 'subscriptionStats' },
+            ]
+        },
+        {
+            title: 'networkOperations',
+            items: [
                 { path: '/admin/catalog', icon: Globe, label: 'globalCatalog' },
-                { path: '/admin/contacts', icon: MessageSquareMore, label: 'contacts' },
+                { path: '/admin/features', icon: Settings, label: 'featureRegistry' },
+                { path: '/admin/custom-features', icon: MessageSquareMore, label: 'specialOrders' },
+                { path: '/admin/system', icon: Settings, label: 'systemVitality' },
+            ]
+        },
+        {
+            title: 'complianceAndLegal',
+            items: [
+                { path: '/admin/legal', icon: Scale, label: 'legalCMS' },
+                { path: '/admin/broadcasts', icon: Bell, label: 'broadcasts' },
+                { path: '/admin/contacts', icon: MessageSquareMore, label: 'supportInbox' },
+                { path: '/admin/help', icon: BookOpen, label: 'helpCenter' },
+                { path: '/admin/security', icon: ShieldAlert, label: 'security' },
+                { path: '/admin/settings', icon: Settings, label: 'settings' },
             ]
         }
     ] : [
@@ -68,7 +108,7 @@ const Sidebar = ({ isAdmin }) => {
             items: [
                 { path: '/dashboard/medicines', icon: Pill, label: 'medicines', permission: 'manage_medicines' },
                 { path: '/dashboard/sales', icon: ShoppingCart, label: 'sales', permission: 'manage_sales' },
-                { path: '/dashboard/returns', icon: RotateCcw, label: 'returns', permission: 'manage_sales' }, // ✅ Added Returns
+                { path: '/dashboard/returns', icon: RotateCcw, label: 'returns', permission: 'manage_sales' },
             ].filter(hasPermission)
         },
         {
@@ -76,7 +116,7 @@ const Sidebar = ({ isAdmin }) => {
             items: [
                 { path: '/dashboard/ledger/customer', icon: FileBarChart, label: 'customerLedger', permission: 'manage_customers' },
                 { path: '/dashboard/ledger/supplier', icon: FileBarChart, label: 'supplierLedger', permission: 'manage_suppliers' },
-                { path: '/dashboard/expenses', icon: Briefcase, label: 'expenses', permission: 'manage_sales' }, // Assuming sales managers handle expenses? Or add manage_expenses?
+                { path: '/dashboard/expenses', icon: Briefcase, label: 'expenses', permission: 'manage_sales' },
             ].filter(hasPermission)
         },
         {
@@ -89,38 +129,47 @@ const Sidebar = ({ isAdmin }) => {
         {
             title: 'Management',
             items: [
-                { path: '/dashboard/reports', icon: BarChart3, label: 'reports', permission: 'view_reports' },
-                // SECURITY: Audit logs only for owners, not staff
-                { path: '/dashboard/audit', icon: ShieldAlert, label: 'auditLogs', roles: ['owner'] },
+                { path: '/dashboard/reports', icon: BarChart3, label: 'reports', permission: 'view_reports', feature: 'advanced_analytics' },
+                { path: '/dashboard/audit', icon: ShieldAlert, label: 'auditLogs', roles: ['owner'], feature: 'audit_logs' },
                 { path: '/dashboard/staff', icon: Users, label: 'staff', permission: 'manage_staff' },
-                { path: '/dashboard/subscription', icon: CreditCard, label: 'subscription', roles: ['owner'] }, // Only owner manages subscription
+                { path: '/dashboard/settings?tab=backups', icon: Database, label: 'managedBackups', extra: 'hasManagedBackups' },
+                { path: '/dashboard/subscription', icon: CreditCard, label: 'subscription', roles: ['owner'] },
+                { path: '/dashboard/legal', icon: Scale, label: 'legal' },
+                { path: '/dashboard/help', icon: BookOpen, label: 'helpCenter' },
+                { path: '/dashboard/settings', icon: Settings, label: 'settings', permission: 'manage_settings' },
             ].filter(hasPermission)
         }
     ];
 
-    const [isOpen, setIsOpen] = useState(window.innerWidth >= 1280);
+    const [internalOpen, setInternalOpen] = useState(window.innerWidth >= 1280);
     const [isHovered, setIsHovered] = useState(false);
     const [width, setWidth] = useState(window.innerWidth);
 
+    // Use passed props if forceMobile is true, otherwise internal state
+    const isOpen = forceMobile ? mobileOpen : internalOpen;
+    const setIsOpen = forceMobile ? onMobileClose : setInternalOpen;
+
     useEffect(() => {
         const handleToggle = () => setIsOpen(prev => !prev);
-        window.addEventListener('toggle-sidebar', handleToggle);
+        if (!forceMobile) window.addEventListener('toggle-sidebar', handleToggle);
 
         const handleResize = () => {
             setWidth(window.innerWidth);
-            if (window.innerWidth < 1024) {
-                setIsOpen(false);
-            } else if (window.innerWidth >= 1280) {
-                setIsOpen(true);
+            if (!forceMobile) {
+                if (window.innerWidth < 1024) {
+                    setInternalOpen(false);
+                } else if (window.innerWidth >= 1280) {
+                    setInternalOpen(true);
+                }
             }
         };
 
         window.addEventListener('resize', handleResize);
         return () => {
-            window.removeEventListener('toggle-sidebar', handleToggle);
+            if (!forceMobile) window.removeEventListener('toggle-sidebar', handleToggle);
             window.removeEventListener('resize', handleResize);
         };
-    }, []);
+    }, [forceMobile, mobileOpen, onMobileClose]); // Re-run effect if forceMobile changes
 
     const isExpanded = isOpen || isHovered;
 
@@ -132,9 +181,11 @@ const Sidebar = ({ isAdmin }) => {
             transition: { type: 'spring', stiffness: 300, damping: 30 }
         },
         closed: {
-            width: width >= 1024 ? '88px' : '0px',
-            x: width >= 1024 ? 0 : (isRtl ? '100%' : '-100%'),
-            opacity: width >= 1024 ? 1 : 0,
+            // If forceMobile is true, always hide completely (0px width, off-screen)
+            // Otherwise, respect responsive behavior (88px on desktop, 0px on mobile)
+            width: (width >= 1024 && !forceMobile) ? '88px' : '0px',
+            x: (width >= 1024 && !forceMobile) ? 0 : (isRtl ? '100%' : '-100%'),
+            opacity: (width >= 1024 && !forceMobile) ? 1 : 0,
             transition: { type: 'spring', stiffness: 300, damping: 30 }
         }
     };
@@ -160,7 +211,7 @@ const Sidebar = ({ isAdmin }) => {
                 variants={sidebarVariants}
                 onMouseEnter={() => width >= 1024 && setIsHovered(true)}
                 onMouseLeave={() => setIsHovered(false)}
-                className={`fixed lg:sticky top-0 left-0 bottom-0 h-screen bg-white shadow-2xl lg:shadow-none border-r border-slate-100 flex flex-col z-50 overflow-hidden ${isRtl ? 'right-0 border-l border-r-0' : 'left-0'}`}
+                className={`${forceMobile ? 'fixed' : 'fixed lg:sticky'} top-0 left-0 bottom-0 h-screen bg-white shadow-2xl lg:shadow-none border-r border-slate-100 flex flex-col z-50 overflow-hidden ${isRtl ? 'right-0 border-l border-r-0' : 'left-0'}`}
             >
                 {/* Header */}
                 <div className={`p-6 flex items-center h-24 mb-2 ${isRtl ? 'flex-row-reverse' : 'flex-row'} ${!isExpanded ? 'justify-center px-0' : 'justify-between'}`}>

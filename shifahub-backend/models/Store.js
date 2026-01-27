@@ -22,6 +22,11 @@ const StoreSchema = new mongoose.Schema({
     ref: 'User',
     required: true,
   },
+  ownerEmail: {
+    type: String,
+    lowercase: true,
+    trim: true,
+  },
   alertDays: {
     type: Number,
     default: 30, // Default 30 days before expiry
@@ -32,6 +37,11 @@ const StoreSchema = new mongoose.Schema({
     type: String,
     enum: ['en', 'ur'],
     default: 'en',
+  },
+  layout: {
+    type: String,
+    enum: ['sidebar', 'navbar'],
+    default: 'sidebar'
   },
   defaultReportRange: {
     type: String,
@@ -52,54 +62,79 @@ const StoreSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  gracePeriodEndDate: {
+    type: Date,
+    default: null
+  },
+  approvalStatus: {
+    type: String,
+    enum: ['pending', 'approved', 'rejected'],
+    default: 'approved' // Default to approved for existing ones, new ones will be pending
+  },
+  suspensionReason: { type: String, default: '' },
+  blockedAt: { type: Date },
   isBlocked: {
     type: Boolean,
     default: false
   },
   logoUrl: { type: String, default: '' },
+  ntn: { type: String, default: '' },
+  whatsapp: { type: String, default: '' },
+  currency: { type: String, default: 'PKR' },
+
   receiptSettings: {
     footerMessage: { type: String, default: 'Medicines once sold cannot be returned without invoice.' },
     showFooterMessage: { type: Boolean, default: true },
     showLogo: { type: Boolean, default: true },
     showQrCode: { type: Boolean, default: true },
     enableCameraScanner: { type: Boolean, default: true },
-    enableHandheldScanner: { type: Boolean, default: true }
+    enableHandheldScanner: { type: Boolean, default: true },
+    paperSize: { type: String, enum: ['thermal', 'a4', 'a5'], default: 'thermal' },
+    headerMessage: { type: String, default: '' }
   },
 
-  isActive: {
-    type: Boolean,
-    default: true,
+  inventorySettings: {
+    lowStockThreshold: { type: Number, default: 10 },
+    expiryAlertDays: { type: Number, default: 30 },
+    autoOutOfStock: { type: Boolean, default: true },
+    batchTracking: { type: Boolean, default: true }
   },
 
-  createdAt: {
-    type: Date,
-    default: Date.now,
+  financialSettings: {
+    profitCalculationMethod: { type: String, enum: ['FIFO', 'Average'], default: 'Average' },
+    creditSaleLimit: { type: Number, default: 0 },
+    taxPercentage: { type: Number, default: 0 },
+    expenseCategories: { type: [String], default: ['Rent', 'Electricity', 'Salaries', 'Others'] }
   },
-  // models/Store.js (ADD THESE FIELDS)
-  // ... existing fields ...
 
-  // Subscription management
-  subscriptionId: {
-    type: mongoose.Schema.Types.ObjectId,
-    ref: 'Subscription',
-    default: null
+  notificationSettings: {
+    expiryAlerts: { type: Boolean, default: true },
+    lowStockAlerts: { type: Boolean, default: true },
+    emailAlerts: { type: Boolean, default: false },
+    whatsappAlerts: { type: Boolean, default: false },
+    dailySummary: { type: Boolean, default: true }
   },
-  subscriptionStatus: {
-    type: String,
-    enum: ['active', 'grace_period', 'blocked', 'trial'],
-    default: 'trial'
+
+  advancedSettings: {
+    scannerMode: { type: String, enum: ['standard', 'pro'], default: 'standard' },
+    aiMode: { type: String, enum: ['disabled', 'predictive', 'financial'], default: 'disabled' },
   },
-  subscriptionExpiryDate: {
-    type: Date,
-    default: null
+
+  brandingColors: {
+    primary: { type: String, default: '#0ea5e9' }, // Default shifa blue
+    secondary: { type: String, default: '#0f172a' } // Default slate 900
   },
-  gracePeriodEndDate: {  // ✅ CRITICAL ADDITION
-    type: Date,
-    default: null
+
+  enabledFeatures: {
+    type: [String],
+    default: []
   },
-  isBlocked: {
-    type: Boolean,
-    default: false
+
+  optionalExtras: {
+    hasScannerSupport: { type: Boolean, default: false }, // Paid hardware integration
+    hasCustomDev: { type: Boolean, default: false }, // Custom invoice/features
+    hasManagedBackups: { type: Boolean, default: false }, // Automated cloud backups
+    hasHosting: { type: Boolean, default: false } // Domain/SSL management
   },
 });
 

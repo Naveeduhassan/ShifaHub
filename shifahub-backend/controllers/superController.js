@@ -4,12 +4,37 @@ import User from '../models/User.js';
 import Sale from '../models/Sale.js';
 import GlobalCompany from '../models/GlobalCompany.js';
 import GlobalMedicine from '../models/GlobalMedicine.js';
+import Subscription from '../models/Subscription.js';
+import Payment from '../models/Payment.js';
 import { sendEmail, getTemplate } from '../services/emailService.js';
 import { createNotification } from '../services/notificationService.js';
+import SubscriptionPlan from '../models/SubscriptionPlan.js';
+import GlobalAnnouncement from '../models/GlobalAnnouncement.js';
+import Policy from '../models/Policy.js';
+import AuditLog from '../models/AuditLog.js';
+import GlobalSettings from '../models/GlobalSettings.js';
+import CustomFeatureRequest from '../models/CustomFeatureRequest.js';
+import Notification from '../models/Notification.js';
+
+// Helper for Audit Logging
+const logAction = async (staffId, action, details, storeId = null, ip = 'Internal') => {
+  try {
+    const log = new AuditLog({
+      staffId,
+      action,
+      details,
+      storeId,
+      ipAddress: ip
+    });
+    await log.save();
+  } catch (err) {
+    console.error('Audit log error:', err.message);
+  }
+};
 
 // Create New Store + Owner Account
 export const createStore = async (req, res) => {
-  const { name, address, phone, ownerName, ownerEmail, ownerPassword } = req.body;
+  const { name, address, phone, ownerName, ownerEmail, ownerPassword, optionalExtras } = req.body;
 
   try {
     // Create Owner User
@@ -33,6 +58,7 @@ export const createStore = async (req, res) => {
       address,
       phone,
       ownerId: user._id,
+      optionalExtras: optionalExtras || {}
     });
 
     await store.save();
@@ -101,6 +127,8 @@ export const setStoreBlocked = async (req, res) => {
     }
     await store.save();
 
+    await logAction(req.user.id, isBlocked ? 'Store Blocked' : 'Store Unblocked', `Store: ${store.name}`, store._id, req.ip);
+
     res.json({ msg: isBlocked ? 'Store blocked' : 'Store unblocked', store });
   } catch (err) {
     console.error('Set store blocked error:', err.message);
@@ -108,9 +136,229 @@ export const setStoreBlocked = async (req, res) => {
   }
 };
 
+// Approve/Reject Store
+export const approveStore = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body; // approved, rejected
+    const store = await Store.findById(id);
+    if (!store) return res.status(404).json({ msg: 'Store not found' });
+
+    store.approvalStatus = status;
+    await store.save();
+
+    await logAction(req.user.id, `Store ${status.toUpperCase()}`, `Store: ${store.name}`, store._id, req.ip);
+
+    // Notify Owner
+    if (status === 'approved') {
+      const owner = await User.findById(store.ownerId);
+      if (owner) {
+        await createNotification(owner._id, 'Your pharmacy registration has been approved! You can now start using ShifaHub.', 'success', 'store');
+      }
+    }
+
+    res.json({ msg: `Store ${status} successfully`, store });
+  } catch (err) {
+    console.error('Approve store error:', err.message);
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+// Approve/Reject Payment
+export const approvePayment = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, notes } = req.body; // completed, failed
+    const adminId = req.user.id;
+
+    const payment = await Payment.findById(id).populate('planId');
+    if (!payment) return res.status(404).json({ msg: 'Payment not found' });
+
+    payment.status = status;
+    if (notes) payment.notes = notes;
+    payment.paymentDate = status === 'completed' ? Date.now() : payment.paymentDate;
+    await payment.save();
+
+    if (status === 'completed') {
+      const subscription = await Subscription.findById(payment.subscriptionId);
+      if (subscription) {
+        subscription.status = 'active';
+        subscription.lastPaymentDate = Date.now();
+
+        // Calculate new end date
+        const plan = payment.planId;
+        const durationMonths = plan.durationType === 'yearly' ? 12 :
+          plan.durationType === '6-months' ? 6 :
+            plan.durationType === '3-months' ? 3 : 1;
+
+        const newEndDate = new Date();
+        newEndDate.setMonth(newEndDate.getMonth() + durationMonths);
+        subscription.endDate = newEndDate;
+        await subscription.save();
+
+        // Update Store Status
+        const store = await Store.findById(payment.storeId);
+        if (store) {
+          store.subscriptionStatus = 'active';
+          store.subscriptionExpiryDate = newEndDate;
+          store.subscriptionId = subscription._id;
+          await store.save();
+        }
+      }
+    }
+
+    res.json({ msg: `Payment ${status} and subscription updated`, payment });
+
+    await logAction(req.user.id, `Payment ${status.toUpperCase()}`, `Payment ID: ${payment._id}, Order: ${payment.orderId}`, payment.storeId, req.ip);
+
+    // Notify Owner
+    const store = await Store.findById(payment.storeId);
+    if (store && store.ownerId) {
+      const message = status === 'completed'
+        ? `Your payment for ${payment.planId.name} has been verified and your subscription is now active.`
+        : `Your payment verification for ${payment.planId.name} failed. Please check your transaction details.`;
+
+      await createNotification(store.ownerId, message, status === 'completed' ? 'success' : 'danger', 'payment');
+    }
+  } catch (err) {
+    console.error('Approve payment error:', err.message);
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+// Get All Payments
+export const getAllPayments = async (req, res) => {
+  try {
+    const payments = await Payment.find()
+      .populate('storeId', 'name')
+      .populate('planId', 'name durationType price')
+      .sort({ createdAt: -1 });
+    res.json(payments);
+  } catch (err) {
+    console.error('Get payments error:', err.message);
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+// Update Store Feature Flags
+export const updateStoreFeatures = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { features } = req.body;
+    const store = await Store.findById(id);
+    if (!store) return res.status(404).json({ msg: 'Store not found' });
+
+    store.enabledFeatures = features;
+    await store.save();
+
+    res.json({ msg: 'Store features updated successfully', enabledFeatures: store.enabledFeatures });
+  } catch (err) {
+    console.error('Update features error:', err.message);
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+// --- System Maintenance/Settings ---
+export const getGlobalSettings = async (req, res) => {
+  try {
+    let settings = await GlobalSettings.findOne();
+    if (!settings) {
+      settings = new GlobalSettings();
+      await settings.save();
+    }
+    res.json(settings);
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+export const updateGlobalSettings = async (req, res) => {
+  try {
+    let settings = await GlobalSettings.findOne();
+    if (!settings) settings = new GlobalSettings();
+
+    Object.assign(settings, req.body);
+    await settings.save();
+    res.json(settings);
+  } catch (err) {
+    res.status(500).json({ msg: err.message });
+  }
+};
+
+// --- Admin Team Management ---
+export const getAdminTeam = async (req, res) => {
+  try {
+    const team = await User.find({
+      role: { $in: ['superAdmin', 'support', 'finance', 'admin'] }
+    }).select('-password');
+    res.json(team);
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+export const createAdminStaff = async (req, res) => {
+  try {
+    const { name, email, password, role } = req.body;
+    let user = await User.findOne({ email });
+    if (user) return res.status(400).json({ msg: 'User already exists' });
+
+    user = new User({
+      name,
+      email,
+      password,
+      role,
+      storeId: null,
+      emailVerified: true // Internal staff
+    });
+
+    await user.save();
+
+    await logAction(req.user.id, 'Created Admin Staff', `Name: ${name}, Role: ${role}`, null, req.ip);
+
+    res.status(201).json({ msg: 'Admin staff created', user: { id: user._id, name, email, role } });
+  } catch (err) {
+    res.status(500).json({ msg: err.message });
+  }
+};
+
+// --- Custom Feature Requests (Marketplace) ---
+export const getCustomRequests = async (req, res) => {
+  try {
+    const requests = await CustomFeatureRequest.find()
+      .populate('storeId', 'name phone')
+      .sort({ createdAt: -1 });
+    res.json(requests);
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+export const updateCustomRequest = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, quotedPrice, adminNotes } = req.body;
+
+    const request = await CustomFeatureRequest.findById(id);
+    if (!request) return res.status(404).json({ msg: 'Request not found' });
+
+    if (status) request.status = status;
+    if (quotedPrice !== undefined) request.quotedPrice = quotedPrice;
+    if (adminNotes !== undefined) request.adminNotes = adminNotes;
+
+    await request.save();
+
+    await logAction(req.user.id, `Updated Custom Request`, `Request ID: ${id}, Status: ${status}`, request.storeId, req.ip);
+
+    res.json(request);
+  } catch (err) {
+    res.status(500).json({ msg: err.message });
+  }
+};
+
 // Update Store
 export const updateStore = async (req, res) => {
-  const { name, address, phone, alertDays, language, isActive } = req.body;
+  const { name, address, phone, alertDays, language, isActive, optionalExtras } = req.body;
 
   try {
     let store = await Store.findById(req.params.id);
@@ -122,6 +370,9 @@ export const updateStore = async (req, res) => {
     store.alertDays = alertDays !== undefined ? alertDays : store.alertDays;
     store.language = language || store.language;
     store.isActive = isActive !== undefined ? isActive : store.isActive;
+    if (optionalExtras) {
+      store.optionalExtras = { ...store.optionalExtras.toObject(), ...optionalExtras };
+    }
 
     await store.save();
 
@@ -287,6 +538,10 @@ export const getRecentActivity = async (req, res) => {
 export const getSystemStats = async (req, res) => {
   try {
     const totalStores = await Store.countDocuments();
+    const activeStores = await Store.countDocuments({ subscriptionStatus: 'active' });
+    const expiredStores = await Store.countDocuments({ subscriptionStatus: 'expired' });
+    const pendingApproval = await Store.countDocuments({ approvalStatus: 'pending' });
+
     const totalUsers = await User.countDocuments();
 
     const salesStats = await Sale.aggregate([
@@ -299,11 +554,28 @@ export const getSystemStats = async (req, res) => {
       }
     ]);
 
+    // Calculate Monthly Recurring Revenue (MRR) projection
+    // This is a simple sum of currently active monthly/yearly plans normalized to monthly
+    const Subscription = (await import('../models/Subscription.js')).default;
+    const activeSubs = await Subscription.find({ status: 'active' }).populate('planId');
+
+    let mrr = 0;
+    activeSubs.forEach(sub => {
+      if (sub.planId) {
+        const factor = sub.planId.durationType === 'yearly' ? 1 / 12 : 1;
+        mrr += (sub.planId.price * factor);
+      }
+    });
+
     const stats = {
       totalStores,
+      activeStores,
+      expiredStores,
+      pendingApproval,
       totalUsers,
       totalRevenue: salesStats.length > 0 ? salesStats[0].totalRevenue : 0,
-      totalSalesCount: salesStats.length > 0 ? salesStats[0].totalSalesCount : 0
+      totalSalesCount: salesStats.length > 0 ? salesStats[0].totalSalesCount : 0,
+      mrr: Math.round(mrr)
     };
 
     res.json(stats);
@@ -379,6 +651,151 @@ export const createGlobalMedicine = async (req, res) => {
     res.status(201).json(medicine);
   } catch (err) {
     console.error(err);
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+// --- Plan Management ---
+export const createPlan = async (req, res) => {
+  try {
+    const plan = new SubscriptionPlan(req.body);
+    await plan.save();
+
+    await logAction(req.user.id, 'Created Subscription Plan', `Plan: ${plan.name}, Price: ${plan.price}`, null, req.ip);
+
+    res.status(201).json(plan);
+  } catch (err) {
+    if (err.code === 11000) {
+      return res.status(400).json({ msg: 'A plan with this name already exists. Please choose a different name.' });
+    }
+    res.status(400).json({ msg: err.message });
+  }
+};
+
+export const getAllPlans = async (req, res) => {
+  try {
+    const plans = await SubscriptionPlan.find().sort({ price: 1 });
+    res.json(plans);
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+export const updatePlan = async (req, res) => {
+  try {
+    const plan = await SubscriptionPlan.findByIdAndUpdate(req.params.id, req.body, { new: true });
+
+    await logAction(req.user.id, 'Updated Subscription Plan', `Plan: ${plan?.name}`, null, req.ip);
+
+    res.json(plan);
+  } catch (err) {
+    res.status(400).json({ msg: err.message });
+  }
+};
+
+export const deletePlan = async (req, res) => {
+  try {
+    await SubscriptionPlan.findByIdAndDelete(req.params.id);
+
+    await logAction(req.user.id, 'Deleted Subscription Plan', `ID: ${req.params.id}`, null, req.ip);
+
+    res.json({ msg: 'Plan deleted' });
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+// --- Global Announcements ---
+export const createAnnouncement = async (req, res) => {
+  try {
+    const { title, message, type, targetAudience } = req.body;
+    const announcement = new GlobalAnnouncement({ ...req.body, createdBy: req.user.id });
+    await announcement.save();
+
+    // Create Persistent Notification
+    const notification = new Notification({
+      role: 'owner', // Target all store owners
+      type: 'system', // or 'info'
+      title: `Broadcast: ${title}`,
+      message: message,
+      severity: type, // Map info/warning/danger types
+      actionUrl: '/dashboard/notifications'
+    });
+
+    // If targeted at expired stores only, we might want to refine this, 
+    // but Notification model support role-based broadcast.
+    // For now, simple role-based broadcast to all owners is safest for visibility.
+    await notification.save();
+
+    await logAction(req.user.id, 'Created Announcement', `Title: ${title}`, null, req.ip);
+
+    res.status(201).json(announcement);
+  } catch (err) {
+    res.status(400).json({ msg: err.message });
+  }
+};
+
+export const getAllAnnouncements = async (req, res) => {
+  try {
+    const announcements = await GlobalAnnouncement.find().sort({ createdAt: -1 });
+    res.json(announcements);
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+export const deleteAnnouncement = async (req, res) => {
+  try {
+    await GlobalAnnouncement.findByIdAndDelete(req.params.id);
+    res.json({ msg: 'Announcement deleted' });
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+// --- Legal & Policy Management ---
+export const updatePolicy = async (req, res) => {
+  const { type, title, content } = req.body;
+  try {
+    let policy = await Policy.findOne({ type });
+    if (policy) {
+      policy.title = title;
+      policy.content = content;
+      policy.updatedBy = req.user.id;
+      policy.lastUpdated = Date.now();
+    } else {
+      policy = new Policy({ type, title, content, updatedBy: req.user.id });
+    }
+    await policy.save();
+
+    await logAction(req.user.id, 'Updated Legal Policy', `Policy: ${type}`, null, req.ip);
+
+    res.json(policy);
+  } catch (err) {
+    res.status(400).json({ msg: err.message });
+  }
+};
+
+export const getPolicyByType = async (req, res) => {
+  try {
+    const policy = await Policy.findOne({ type: req.params.type });
+    if (!policy) return res.status(404).json({ msg: 'Policy not found' });
+    res.json(policy);
+  } catch (err) {
+    res.status(500).json({ msg: 'Server error' });
+  }
+};
+
+// --- Security Audit Logs ---
+export const getGlobalAuditLogs = async (req, res) => {
+  try {
+    const logs = await AuditLog.find()
+      .populate('staffId', 'name email')
+      .populate('storeId', 'name')
+      .sort({ createdAt: -1 })
+      .limit(100);
+    res.json(logs);
+  } catch (err) {
     res.status(500).json({ msg: 'Server error' });
   }
 };

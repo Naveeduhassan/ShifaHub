@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mail, Lock, User as UserIcon, Check, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import toast from 'react-hot-toast';
 import api from '../../utils/axios';
 
 const Register = () => {
@@ -22,11 +23,13 @@ const Register = () => {
     setLoading(true);
     setError('');
     try {
-      const res = await api.post('/auth/register', { name, email, password });
-      localStorage.setItem('token', res.data.token);
+      await api.post('/auth/register', { name, email, password });
+      toast.success(isRtl ? 'تصدیقی کوڈ آپ کے ای میل پر بھیج دیا گیا ہے۔' : 'Verification code sent to your email.');
       setStep(2);
     } catch (err) {
-      setError(err.response?.data?.msg || 'Registration failed');
+      const msg = err.response?.data?.msg || 'Registration failed';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -37,11 +40,16 @@ const Register = () => {
     setLoading(true);
     setError('');
     try {
-      await api.post('/auth/verify-otp', { email, otp });
+      const res = await api.post('/auth/verify-otp', { email, otp });
+      // Store token after successful verification
+      localStorage.setItem('token', res.data.token);
+      toast.success(isRtl ? 'اکاؤنٹ کامیابی کے ساتھ بن گیا!' : 'Account created successfully!');
       // After verification redirect to subscription page where user can choose trial or a paid plan
       navigate('/dashboard/subscription');
     } catch (err) {
-      setError(err.response?.data?.msg || 'OTP verification failed');
+      const msg = err.response?.data?.msg || 'OTP verification failed';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -95,11 +103,26 @@ const Register = () => {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <label className={`text-slate-700 text-sm font-bold ${isRtl ? 'mr-1' : 'ml-1'}`}>Password</label>
+              <div className="space-y-4">
                 <div className="relative group">
                   <Lock className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-shifa-blue transition-colors`} />
                   <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className={`w-full ${isRtl ? 'pr-12 pl-6' : 'pl-12 pr-6'} py-4 bg-slate-50 border border-slate-100 rounded-2xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue/30 focus:bg-white transition-all font-medium`} placeholder="••••••••" autoComplete="new-password" />
+                </div>
+
+                <div className="flex items-start gap-3 px-1">
+                  <input
+                    type="checkbox"
+                    id="terms"
+                    required
+                    className="mt-1 w-4 h-4 rounded border-slate-300 text-shifa-blue focus:ring-shifa-blue"
+                  />
+                  <label htmlFor="terms" className="text-xs text-slate-500 font-medium leading-relaxed">
+                    {isRtl ? (
+                      <>میں شفا ہب کے <a href="/terms" target="_blank" className="text-shifa-blue font-bold hover:underline">شرائط و ضوابط</a> اور <a href="/privacy" target="_blank" className="text-shifa-blue font-bold hover:underline">پرائیویسی پالیسی</a> سے اتفاق کرتا ہوں۔</>
+                    ) : (
+                      <>I agree to ShifaHub's <a href="/terms" target="_blank" className="text-shifa-blue font-bold hover:underline">Terms of Service</a> and <a href="/privacy" target="_blank" className="text-shifa-blue font-bold hover:underline">Privacy Policy</a>.</>
+                    )}
+                  </label>
                 </div>
               </div>
 

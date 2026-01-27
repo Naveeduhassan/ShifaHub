@@ -169,8 +169,10 @@ const LandingLayout = () => {
                         <div className={isRtl ? 'text-right' : 'text-left'}>
                             <h4 className="text-xs font-black uppercase tracking-[0.2em] text-shifa-blue mb-8">{t('legal')}</h4>
                             <ul className="space-y-4 font-bold text-slate-300">
-                                <li><a href="#" className="hover:text-white transition-colors">{t('privacyPolicy')}</a></li>
-                                <li><a href="#" className="hover:text-white transition-colors">{t('termsOfUse')}</a></li>
+                                <li><Link to="/privacy" className="hover:text-white transition-colors">{t('privacyPolicy')}</Link></li>
+                                <li><Link to="/terms" className="hover:text-white transition-colors">{t('termsOfUse')}</Link></li>
+                                <li><Link to="/refund" className="hover:text-white transition-colors">Refund Policy</Link></li>
+                                <li><Link to="/sla" className="hover:text-white transition-colors">SLA</Link></li>
                             </ul>
                         </div>
                     </div>

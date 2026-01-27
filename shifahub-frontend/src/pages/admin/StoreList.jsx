@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 import {
     Edit,
     Trash2,
@@ -11,7 +12,9 @@ import {
     AlertCircle,
     Calendar,
     Plus,
-    Building2
+    Building2,
+    Check,
+    X
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 
@@ -33,9 +36,10 @@ const StoreList = () => {
         mutationFn: (id) => api.delete(`/super-admin/stores/${id}`),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['stores'] });
+            toast.success('Store deactivated successfully');
         },
         onError: (err) => {
-            alert(err.response?.data?.msg || 'Failed to delete store');
+            toast.error(err.response?.data?.msg || 'Failed to delete store');
         }
     });
 
@@ -50,8 +54,9 @@ const StoreList = () => {
         try {
             await api.delete(`/super-admin/stores/${id}?hard=true`);
             queryClient.invalidateQueries({ queryKey: ['stores'] });
+            toast.success('Store permanently deleted');
         } catch (err) {
-            alert(err.response?.data?.msg || 'Hard delete failed');
+            toast.error(err.response?.data?.msg || 'Hard delete failed');
         }
     };
 
@@ -59,8 +64,19 @@ const StoreList = () => {
         try {
             await api.patch(`/super-admin/stores/${id}/block`, { isBlocked: block });
             queryClient.invalidateQueries({ queryKey: ['stores'] });
+            toast.success(`Store ${block ? 'blocked' : 'unblocked'} successfully`);
         } catch (err) {
-            alert(err.response?.data?.msg || 'Failed to update block state');
+            toast.error(err.response?.data?.msg || 'Failed to update block state');
+        }
+    };
+
+    const handleApprove = async (id, status) => {
+        try {
+            await api.patch(`/super-admin/stores/${id}/approve`, { status });
+            queryClient.invalidateQueries({ queryKey: ['stores'] });
+            toast.success(`Store ${status} successfully`);
+        } catch (err) {
+            toast.error(err.response?.data?.msg || 'Failed to update approval status');
         }
     };
 
@@ -70,9 +86,10 @@ const StoreList = () => {
             store.ownerId?.email?.toLowerCase().includes(searchTerm.toLowerCase());
 
         if (filterStatus === 'all') return matchesSearch;
-        if (filterStatus === 'active') return matchesSearch && store.isActive && !store.isBlocked;
+        if (filterStatus === 'active') return matchesSearch && store.isActive && !store.isBlocked && store.approvalStatus === 'approved';
         if (filterStatus === 'blocked') return matchesSearch && store.isBlocked;
         if (filterStatus === 'trial') return matchesSearch && store.subscriptionStatus === 'trial';
+        if (filterStatus === 'pending') return matchesSearch && store.approvalStatus === 'pending';
         return matchesSearch;
     });
 
@@ -114,7 +131,7 @@ const StoreList = () => {
                     className="bg-slate-900 text-white px-8 py-4 rounded-2xl font-black hover:bg-slate-800 transition-all shadow-xl shadow-slate-900/10 flex items-center gap-2"
                 >
                     <Plus className="w-5 h-5" />
-                    New Store
+                    New Pharmacy
                 </button>
             </div>
 
@@ -123,14 +140,14 @@ const StoreList = () => {
                     <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
                     <input
                         type="text"
-                        placeholder="Search store, owner or email..."
+                        placeholder="Search pharmacy, owner or email..."
                         className="w-full pl-12 pr-4 py-4 bg-white border border-slate-200 rounded-2xl focus:ring-4 focus:ring-shifa-blue/5 focus:border-shifa-blue outline-none transition-all font-medium"
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
                     />
                 </div>
                 <div className="md:col-span-2 flex items-center gap-2 bg-white p-2 border border-slate-200 rounded-2xl overflow-x-auto">
-                    {['all', 'active', 'trial', 'blocked'].map((status) => (
+                    {['all', 'pending', 'active', 'trial', 'blocked'].map((status) => (
                         <button
                             key={status}
                             onClick={() => setFilterStatus(status)}
@@ -147,7 +164,7 @@ const StoreList = () => {
                     <table className="min-w-full divide-y divide-slate-100">
                         <thead>
                             <tr className="bg-slate-50/50 text-left">
-                                <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Store Identity</th>
+                                <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Pharmacy Identity</th>
                                 <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Subscription</th>
                                 <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Contact</th>
                                 <th className="px-8 py-5 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em]">Status</th>
@@ -160,7 +177,7 @@ const StoreList = () => {
                                     <td className="px-8 py-6">
                                         <div className="flex items-center gap-4 text-left">
                                             <div className="w-12 h-12 rounded-2xl bg-blue-50 flex items-center justify-center text-blue-600 border border-blue-100 font-black text-xl">
-                                                {store.name.charAt(0)}
+                                                {store.name.charAt(0).toUpperCase()}
                                             </div>
                                             <div>
                                                 <p className="font-black text-slate-900 group-hover:text-shifa-blue transition-colors">{store.name}</p>
@@ -196,7 +213,12 @@ const StoreList = () => {
                                         </div>
                                     </td>
                                     <td className="px-8 py-6 text-left">
-                                        {store.isBlocked ? (
+                                        {store.approvalStatus === 'pending' ? (
+                                            <span className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 text-amber-600 text-[10px] font-black uppercase tracking-widest rounded-full border border-amber-100 animate-pulse">
+                                                <AlertCircle className="w-3 h-3" />
+                                                Pending Review
+                                            </span>
+                                        ) : store.isBlocked ? (
                                             <span className="flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 text-rose-600 text-[10px] font-black uppercase tracking-widest rounded-full border border-rose-100">
                                                 <AlertCircle className="w-3 h-3" />
                                                 Blocked
@@ -214,6 +236,25 @@ const StoreList = () => {
                                     </td>
                                     <td className="px-8 py-6 text-right">
                                         <div className="flex justify-end gap-2 opacity-0 group-hover:opacity-100 transition-all transform translate-x-2 group-hover:translate-x-0">
+                                            {store.approvalStatus === 'pending' && (
+                                                <>
+                                                    <button
+                                                        onClick={() => handleApprove(store._id, 'approved')}
+                                                        className="p-3 bg-white shadow-lg shadow-emerald-200/50 text-emerald-500 hover:scale-110 rounded-2xl transition-all border border-emerald-100"
+                                                        title="Approve Store"
+                                                    >
+                                                        <Check className="w-5 h-5" />
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleApprove(store._id, 'rejected')}
+                                                        className="p-3 bg-white shadow-lg shadow-rose-200/50 text-rose-500 hover:scale-110 rounded-2xl transition-all border border-rose-100"
+                                                        title="Reject Store"
+                                                    >
+                                                        <X className="w-5 h-5" />
+                                                    </button>
+                                                </>
+                                            )}
+
                                             <button
                                                 onClick={() => navigate(`/admin/stores/edit/${store._id}`)}
                                                 className="p-3 bg-white shadow-lg shadow-slate-200/50 text-slate-400 hover:text-shifa-blue hover:scale-110 rounded-2xl transition-all border border-slate-100"
@@ -225,7 +266,7 @@ const StoreList = () => {
                                             {store.isBlocked ? (
                                                 <button
                                                     onClick={() => toggleBlock(store._id, false)}
-                                                    className="p-3 bg-white shadow-lg shadow-slate-200/50 text-rose-600 hover:text-rose-700 hover:scale-110 rounded-2xl transition-all border border-slate-100"
+                                                    className="p-3 bg-white shadow-lg shadow-rose-200/50 text-rose-600 hover:text-rose-700 hover:scale-110 rounded-2xl transition-all border border-slate-100"
                                                     title="Unblock Store"
                                                 >
                                                     <Shield className="w-5 h-5" />
@@ -250,7 +291,7 @@ const StoreList = () => {
 
                                             <button
                                                 onClick={() => hardDelete(store._id)}
-                                                className="p-3 bg-white shadow-lg shadow-slate-200/50 text-rose-600 hover:text-rose-800 hover:scale-110 rounded-2xl transition-all border border-slate-100"
+                                                className="p-3 bg-white shadow-lg shadow-rose-200/50 text-rose-600 hover:text-rose-800 hover:scale-110 rounded-2xl transition-all border border-rose-100"
                                                 title="Hard Delete Store"
                                             >
                                                 <Building2 className="w-5 h-5" />

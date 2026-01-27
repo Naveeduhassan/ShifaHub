@@ -4,6 +4,7 @@ import { motion } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
 import { Mail, MapPin, Phone, Loader2, ArrowRight } from 'lucide-react';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 
 const StartTrial = () => {
   const { t, i18n } = useTranslation();
@@ -26,9 +27,12 @@ const StartTrial = () => {
       if (res.data?.token) {
         localStorage.setItem('token', res.data.token);
       }
+      toast.success(isRtl ? 'ٹرائل شروع ہو گیا ہے' : 'Trial started successfully!');
       navigate('/dashboard');
     } catch (err) {
-      setError(err.response?.data?.msg || 'Unable to start trial');
+      const msg = err.response?.data?.msg || 'Unable to start trial';
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Users, Store, TrendingUp, ShoppingBag } from 'lucide-react';
+import { Users, Store, TrendingUp, ShoppingBag, DollarSign, ShieldAlert } from 'lucide-react';
 import { motion } from 'framer-motion';
 import api from '../../utils/axios';
 
@@ -28,10 +28,10 @@ const AdminDashboard = () => {
     }, []);
 
     const statCards = [
-        { title: 'Total Stores', value: stats?.totalStores || 0, icon: Store, color: 'text-blue-600', bg: 'bg-blue-100' },
-        { title: 'Total Users', value: stats?.totalUsers || 0, icon: Users, color: 'text-purple-600', bg: 'bg-purple-100' },
-        { title: 'Total Revenue', value: `Rs. ${stats?.totalRevenue?.toLocaleString() || 0}`, icon: TrendingUp, color: 'text-green-600', bg: 'bg-green-100' },
-        { title: 'Total Sales', value: stats?.totalSalesCount || 0, icon: ShoppingBag, color: 'text-rose-600', bg: 'bg-rose-100' },
+        { title: 'Total Stores', value: stats?.totalStores || 0, icon: Store, color: 'text-blue-600', bg: 'bg-blue-100', subtitle: `${stats?.activeStores || 0} Active / ${stats?.expiredStores || 0} Expired` },
+        { title: 'Monthly Revenue (MRR)', value: `Rs. ${stats?.mrr?.toLocaleString() || 0}`, icon: TrendingUp, color: 'text-emerald-600', bg: 'bg-emerald-100', subtitle: 'Projected monthly income' },
+        { title: 'Total Revenue (GTV)', value: `Rs. ${stats?.totalRevenue?.toLocaleString() || 0}`, icon: DollarSign, color: 'text-green-600', bg: 'bg-green-100', subtitle: 'Global Transaction Volume' },
+        { title: 'Pending Approvals', value: stats?.pendingApproval || 0, icon: ShieldAlert, color: 'text-amber-600', bg: 'bg-amber-100', subtitle: 'New store requests' },
     ];
 
     if (loading) {
@@ -79,6 +79,9 @@ const AdminDashboard = () => {
                             <div>
                                 <p className="text-sm font-black text-slate-400 uppercase tracking-widest mb-1">{card.title}</p>
                                 <h3 className="text-3xl font-black text-slate-900">{card.value}</h3>
+                                {card.subtitle && (
+                                    <p className="text-[10px] text-slate-400 font-bold mt-1 uppercase tracking-wider">{card.subtitle}</p>
+                                )}
                             </div>
                         </div>
                     </motion.div>

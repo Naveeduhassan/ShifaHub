@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { Mail, Phone, MapPin, Send, MessageCircle, CheckCircle2 } from 'lucide-react';
 
 import api from '../utils/axios';
+import toast from 'react-hot-toast';
 
 const Contact = () => {
     const { t } = useTranslation();
@@ -45,7 +46,7 @@ const Contact = () => {
                 setFormData({ name: '', email: '', phone: '', subject: 'General Inquiry', message: '' });
                 setTimeout(() => setSubmitSuccess(false), 5000);
             } catch (err) {
-                alert(err.response?.data?.msg || 'Failed to send message. Please try again.');
+                toast.error(err.response?.data?.msg || 'Failed to send message. Please try again.');
             } finally {
                 setIsSubmitting(false);
             }

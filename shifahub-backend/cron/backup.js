@@ -105,6 +105,12 @@ const backupStoreData = async (storeId, storeName) => {
  */
 export const runWeeklyBackup = async () => {
     console.log('📦 Starting Weekly Backup Job...');
+
+    if (mongoose.connection.readyState !== 1) {
+        console.error('❌ Backup job skipped: Database not connected.');
+        return;
+    }
+
     try {
         const stores = await Store.find({ isActive: true });
         let successCount = 0;

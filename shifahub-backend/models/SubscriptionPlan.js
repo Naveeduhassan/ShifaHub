@@ -25,7 +25,11 @@ const SubscriptionPlanSchema = new mongoose.Schema({
     },
     features: {
         type: [String],
-        default: []
+        default: [] // For UI display (e.g. "24/7 Support")
+    },
+    featureKeys: {
+        type: [String],
+        default: [] // For Logic (e.g. "advance_analytics", "sms_alerts")
     },
     maxStaff: {
         type: Number,
@@ -50,9 +54,8 @@ const SubscriptionPlanSchema = new mongoose.Schema({
     }
 });
 
-SubscriptionPlanSchema.pre('save', function (next) {
+SubscriptionPlanSchema.pre('save', function () {
     this.updatedAt = Date.now();
-    next();
 });
 
 export default mongoose.model('SubscriptionPlan', SubscriptionPlanSchema);

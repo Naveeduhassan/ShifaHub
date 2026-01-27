@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 
 const BackupRestore = ({ isRtl }) => {
     const queryClient = useQueryClient();
@@ -33,11 +34,11 @@ const BackupRestore = ({ isRtl }) => {
     const restoreMutation = useMutation({
         mutationFn: (fileName) => api.post('/backups/restore', { fileName }),
         onSuccess: (data) => {
-            alert(data.data.msg);
-            window.location.reload(); // Hard refresh to clear all cache/state
+            toast.success(data.data.msg);
+            setTimeout(() => window.location.reload(), 1500); // Small delay to let user see the toast
         },
         onError: (err) => {
-            alert(err.response?.data?.msg || 'Restoration failed');
+            toast.error(err.response?.data?.msg || 'Restoration failed');
             setShowConfirm(false);
         }
     });

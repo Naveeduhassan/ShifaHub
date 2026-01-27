@@ -1,50 +1,19 @@
 // src/App.jsx
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { Toaster } from 'react-hot-toast';
 
-// Layouts
+// Layouts - Keep statically imported for faster FCP
 import DashboardLayout from './layouts/DashboardLayout';
 import AdminLayout from './layouts/AdminLayout';
 import LandingLayout from './layouts/LandingLayout';
 
-// Pages
-import Login from './pages/auth/Login';
-import Register from './pages/auth/Register';
-import ForgotPassword from './pages/auth/ForgotPassword';
-import ResetPassword from './pages/auth/ResetPassword';
-import Home from './pages/Home';
-import About from './pages/About';
-import Contact from './pages/Contact';
-import StoreList from './pages/admin/StoreList';
-import CreateStore from './pages/admin/CreateStore';
-import EditStore from './pages/admin/EditStore';
-import AdminDashboard from './pages/admin/AdminDashboard';
-import UserList from './pages/admin/UserList';
-import AnalyticsDashboard from './pages/admin/AnalyticsDashboard';
-import Sales from './pages/sales/Sales';
-import Returns from './pages/sales/Returns';
-import MedicineList from './pages/inventory/MedicineList';
-import StoreDashboard from './pages/dashboard/StoreDashboard';
-import Suppliers from './pages/suppliers/Suppliers';
-import Customers from './pages/customers/Customers';
-import Settings from './pages/dashboard/Settings';
-import Notifications from './pages/dashboard/Notifications';
-import StaffManagement from './pages/staff/StaffManagement';
-import Reports from './pages/reports/Reports';
-import MySubscription from './pages/subscription/MySubscription';
-import StartTrial from './pages/subscription/StartTrial';
-import AdminSubscriptions from './pages/admin/AdminSubscriptions';
-import AdminPayments from './pages/admin/AdminPayments';
-import AdminProfile from './pages/admin/AdminProfile';
-import ExpenseList from './pages/expenses/ExpenseList';
-import CustomerLedger from './pages/ledger/CustomerLedger';
-import SupplierLedger from './pages/ledger/SupplierLedger';
-import CatalogImport from './pages/inventory/CatalogImport';
-import AuditLogs from './pages/reports/AuditLogs';
-import GlobalCatalog from './pages/admin/GlobalCatalog';
-import ContactMessages from './pages/admin/ContactMessages';
+// Shared Components
+import PermissionGuard from './components/shared/PermissionGuard';
+import AccessDenied from './components/shared/AccessDenied';
+import { PERMISSIONS } from './constants/permissions';
 
-// Routes
+// Routes - Keep statically imported
 import ProtectedRoute from './routes/ProtectedRoute';
 import PermissionRoute from './routes/PermissionRoute';
 import AdminRoute from './routes/AdminRoute';
@@ -54,125 +23,214 @@ import RoleRoute from './routes/RoleRoute';
 // Hooks
 import { useOfflineSync } from './hooks/useOfflineSync';
 
+// Lazy Load Pages
+const Login = lazy(() => import('./pages/auth/Login'));
+const Register = lazy(() => import('./pages/auth/Register'));
+const ForgotPassword = lazy(() => import('./pages/auth/ForgotPassword'));
+const ResetPassword = lazy(() => import('./pages/auth/ResetPassword'));
+const Home = lazy(() => import('./pages/Home'));
+const About = lazy(() => import('./pages/About'));
+const Contact = lazy(() => import('./pages/Contact'));
+
+// Admin Pages
+const StoreList = lazy(() => import('./pages/admin/StoreList'));
+const CreateStore = lazy(() => import('./pages/admin/CreateStore'));
+const EditStore = lazy(() => import('./pages/admin/EditStore'));
+const LegalManager = lazy(() => import('./pages/super-admin/LegalManager'));
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+const UserList = lazy(() => import('./pages/admin/UserList'));
+const AnalyticsDashboard = lazy(() => import('./pages/admin/AnalyticsDashboard'));
+const AdminSubscriptions = lazy(() => import('./pages/admin/AdminSubscriptions'));
+const AdminPayments = lazy(() => import('./pages/admin/AdminPayments'));
+const AdminProfile = lazy(() => import('./pages/admin/AdminProfile'));
+const GlobalCatalog = lazy(() => import('./pages/admin/GlobalCatalog'));
+const ContactMessages = lazy(() => import('./pages/admin/ContactMessages'));
+const AdminPlanManager = lazy(() => import('./pages/admin/AdminPlanManager'));
+const CommunicationCenter = lazy(() => import('./pages/admin/CommunicationCenter'));
+const SystemMaintenance = lazy(() => import('./pages/admin/SystemMaintenance'));
+const AdminTeam = lazy(() => import('./pages/admin/AdminTeam'));
+const FeatureFlagManager = lazy(() => import('./pages/admin/FeatureFlagManager'));
+const CustomFeatureRequests = lazy(() => import('./pages/admin/CustomFeatureRequests'));
+const AdminSecurity = lazy(() => import('./pages/admin/AdminSecurity'));
+
+// Store Dashboard Pages
+const Sales = lazy(() => import('./pages/sales/Sales'));
+const Returns = lazy(() => import('./pages/sales/Returns'));
+const MedicineList = lazy(() => import('./pages/inventory/MedicineList'));
+const StoreDashboard = lazy(() => import('./pages/dashboard/StoreDashboard'));
+const Suppliers = lazy(() => import('./pages/suppliers/Suppliers'));
+const Customers = lazy(() => import('./pages/customers/Customers'));
+const Settings = lazy(() => import('./pages/dashboard/Settings'));
+const Notifications = lazy(() => import('./pages/dashboard/Notifications'));
+const StaffManagement = lazy(() => import('./pages/staff/StaffManagement'));
+const Reports = lazy(() => import('./pages/reports/Reports'));
+const MySubscription = lazy(() => import('./pages/subscription/MySubscription'));
+const StartTrial = lazy(() => import('./pages/subscription/StartTrial'));
+const ExpenseList = lazy(() => import('./pages/expenses/ExpenseList'));
+const CustomerLedger = lazy(() => import('./pages/ledger/CustomerLedger'));
+const SupplierLedger = lazy(() => import('./pages/ledger/SupplierLedger'));
+const CatalogImport = lazy(() => import('./pages/inventory/CatalogImport'));
+const AuditLogs = lazy(() => import('./pages/reports/AuditLogs'));
+const LegalDashboard = lazy(() => import('./pages/dashboard/LegalDashboard'));
+const HelpCenter = lazy(() => import('./pages/common/HelpCenter'));
+
+// Legal Pages
+const Terms = lazy(() => import('./pages/legal/Terms'));
+const Privacy = lazy(() => import('./pages/legal/Privacy'));
+const Refund = lazy(() => import('./pages/legal/Refund'));
+const SLA = lazy(() => import('./pages/legal/SLA'));
+
+// Loading Spinner Component
+const LoadingSpinner = () => (
+  <div className="min-h-[60vh] flex items-center justify-center">
+    <div className="w-12 h-12 border-4 border-shifa-blue border-t-transparent rounded-full animate-spin" />
+  </div>
+);
+
 function App() {
   useOfflineSync();
 
   return (
     <BrowserRouter>
-      <Routes>
-        <Route element={<LandingLayout />}>
-          <Route path="/" element={<Home />} />
-          <Route path="/about" element={<About />} />
-          <Route path="/contact" element={<Contact />} />
-        </Route>
+      <Toaster position="top-right" reverseOrder={false} />
+      <Suspense fallback={<LoadingSpinner />}>
+        <Routes>
+          <Route element={<LandingLayout />}>
+            <Route path="/" element={<Home />} />
+            <Route path="/about" element={<About />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route path="/terms" element={<Terms />} />
+            <Route path="/privacy" element={<Privacy />} />
+            <Route path="/refund" element={<Refund />} />
+            <Route path="/sla" element={<SLA />} />
+          </Route>
 
-        <Route path="/auth/login" element={<Login />} />
-        <Route path="/auth/register" element={<Register />} />
-        <Route path="/auth/forgot" element={<ForgotPassword />} />
-        <Route path="/auth/reset-password" element={<ResetPassword />} />
+          <Route path="/auth/login" element={<Login />} />
+          <Route path="/auth/register" element={<Register />} />
+          <Route path="/auth/forgot" element={<ForgotPassword />} />
+          <Route path="/auth/reset-password" element={<ResetPassword />} />
 
-        {/* Admin Routes */}
-        <Route
-          path="/admin"
-          element={
-            <AdminRoute>
-              <AdminLayout />
-            </AdminRoute>
-          }
-        >
-          <Route index element={<AdminDashboard />} />
-          <Route path="analytics" element={<AnalyticsDashboard />} />
-          <Route path="stores" element={<StoreList />} />
-          <Route path="stores/create" element={<CreateStore />} />
-          <Route path="stores/edit/:id" element={<EditStore />} />
-          <Route path="users" element={<UserList />} />
-          <Route path="subscriptions" element={<AdminSubscriptions />} />
-          <Route path="payments" element={<AdminPayments />} />
-          <Route path="catalog" element={<GlobalCatalog />} />
-          <Route path="contacts" element={<ContactMessages />} />
-          <Route path="profile" element={<AdminProfile />} />
-        </Route>
+          {/* Admin Routes */}
+          <Route
+            path="/admin"
+            element={
+              <AdminRoute>
+                <AdminLayout />
+              </AdminRoute>
+            }
+          >
+            <Route index element={<AdminDashboard />} />
+            <Route path="analytics" element={<AnalyticsDashboard />} />
+            <Route path="stores" element={<StoreList />} />
+            <Route path="stores/create" element={<CreateStore />} />
+            <Route path="stores/edit/:id" element={<EditStore />} />
+            <Route path="users" element={<UserList />} />
+            <Route path="team" element={<AdminTeam />} />
+            <Route path="plans" element={<AdminPlanManager />} />
+            <Route path="subscriptions" element={<AdminSubscriptions />} />
+            <Route path="payments" element={<AdminPayments />} />
+            <Route path="features" element={<FeatureFlagManager />} />
+            <Route path="custom-features" element={<CustomFeatureRequests />} />
+            <Route path="catalog" element={<GlobalCatalog />} />
+            <Route path="contacts" element={<ContactMessages />} />
+            <Route path="broadcasts" element={<CommunicationCenter />} />
+            <Route path="system" element={<SystemMaintenance />} />
+            <Route path="security" element={<AdminSecurity />} />
+            <Route path="legal" element={<LegalManager />} />
+            <Route path="profile" element={<AdminProfile />} />
+            <Route path="help" element={<HelpCenter />} />
+          </Route>
 
-        {/* Store Routes */}
-        <Route
-          path="/dashboard"
-          element={
-            <StoreRoute>
-              <DashboardLayout />
-            </StoreRoute>
-          }
-        >
-          <Route index element={<StoreDashboard />} />
-          <Route path="medicines" element={
-            <PermissionRoute required="manage_medicines">
-              <MedicineList />
-            </PermissionRoute>
-          } />
-          <Route path="inventory/catalog" element={
-            <PermissionRoute required="manage_medicines">
-              <CatalogImport />
-            </PermissionRoute>
-          } />
-          <Route path="sales" element={
-            <PermissionRoute required="manage_sales">
-              <Sales />
-            </PermissionRoute>
-          } />
-          <Route path="returns" element={
-            <PermissionRoute required="manage_sales">
-              <Returns />
-            </PermissionRoute>
-          } />
-          <Route path="suppliers" element={
-            <PermissionRoute required="manage_suppliers">
-              <Suppliers />
-            </PermissionRoute>
-          } />
-          <Route path="customers" element={
-            <PermissionRoute required="manage_customers">
-              <Customers />
-            </PermissionRoute>
-          } />
-          <Route path="ledger/customer" element={
-            <PermissionRoute required="manage_customers">
-              <CustomerLedger />
-            </PermissionRoute>
-          } />
-          <Route path="ledger/supplier" element={
-            <PermissionRoute required="manage_suppliers">
-              <SupplierLedger />
-            </PermissionRoute>
-          } />
-          <Route path="expenses" element={
-            <PermissionRoute required="manage_sales">
-              <ExpenseList />
-            </PermissionRoute>
-          } />
-          <Route path="staff" element={
-            <PermissionRoute required="manage_staff">
-              <StaffManagement />
-            </PermissionRoute>
-          } />
-          <Route path="reports" element={
-            <PermissionRoute required="view_reports">
-              <Reports />
-            </PermissionRoute>
-          } />
-          {/* SECURITY: Audit logs restricted to owner role only */}
-          <Route path="audit" element={
-            <RoleRoute allowedRoles={['owner']}>
-              <AuditLogs />
-            </RoleRoute>
-          } />
-          <Route path="notifications" element={<Notifications />} />
-          <Route path="subscription" element={<MySubscription />} />
-          <Route path="subscription/start" element={<StartTrial />} />
-          <Route path="settings" element={<Settings />} />
-        </Route>
+          {/* Store Routes */}
+          <Route
+            path="/dashboard"
+            element={
+              <StoreRoute>
+                <DashboardLayout />
+              </StoreRoute>
+            }
+          >
+            <Route index element={<StoreDashboard />} />
+            <Route path="medicines" element={
+              <PermissionRoute required="manage_medicines">
+                <MedicineList />
+              </PermissionRoute>
+            } />
+            <Route path="inventory/catalog" element={
+              <PermissionRoute required="manage_medicines">
+                <CatalogImport />
+              </PermissionRoute>
+            } />
+            <Route path="sales" element={
+              <PermissionRoute required="manage_sales">
+                <Sales />
+              </PermissionRoute>
+            } />
+            <Route path="returns" element={
+              <PermissionRoute required="manage_sales">
+                <Returns />
+              </PermissionRoute>
+            } />
+            <Route path="suppliers" element={
+              <PermissionRoute required="manage_suppliers">
+                <Suppliers />
+              </PermissionRoute>
+            } />
+            <Route path="customers" element={
+              <PermissionRoute required="manage_customers">
+                <Customers />
+              </PermissionRoute>
+            } />
+            <Route path="ledger/customer" element={
+              <PermissionRoute required="manage_customers">
+                <CustomerLedger />
+              </PermissionRoute>
+            } />
+            <Route path="ledger/supplier" element={
+              <PermissionRoute required="manage_suppliers">
+                <SupplierLedger />
+              </PermissionRoute>
+            } />
+            <Route path="expenses" element={
+              <PermissionRoute required="manage_sales">
+                <ExpenseList />
+              </PermissionRoute>
+            } />
+            <Route path="staff" element={
+              <PermissionRoute required="manage_staff">
+                <StaffManagement />
+              </PermissionRoute>
+            } />
+            <Route path="reports" element={
+              <PermissionRoute required="view_reports">
+                <Reports />
+              </PermissionRoute>
+            } />
+            {/* SECURITY: Audit logs restricted to owner role only */}
+            <Route path="audit" element={
+              <RoleRoute allowedRoles={['owner']}>
+                <AuditLogs />
+              </RoleRoute>
+            } />
+            <Route path="notifications" element={<Notifications />} />
+            <Route path="subscription" element={<MySubscription />} />
+            <Route path="subscription/start" element={<StartTrial />} />
+            <Route path="legal" element={<LegalDashboard />} />
+            <Route path="settings" element={
+              <PermissionGuard
+                permission={PERMISSIONS.MANAGE_SETTINGS}
+                fallback={<AccessDenied />}
+              >
+                <Settings />
+              </PermissionGuard>
+            } />
+            <Route path="help" element={<HelpCenter />} />
+          </Route>
 
-        {/* Catch-all */}
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+          {/* Catch-all */}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

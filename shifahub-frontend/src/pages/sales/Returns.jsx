@@ -521,15 +521,24 @@ const Returns = () => {
                 )}
             </AnimatePresence>
 
-            {/* Hidden Thermal Credit Note (Matches Sales Receipt Structure) */}
             <div id="thermal-credit-note" className={`${showPreview ? 'block' : 'hidden'} print:block`}>
-                <div style={{ textAlign: 'center', marginBottom: '4mm' }}>
-                    <h2 style={{ fontSize: '14pt', fontWeight: 'bold', margin: '0' }}>{store?.name || 'SHIFA HUB PHARMACY'}</h2>
-                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>{store?.address || 'Medical Store POS'}</p>
-                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>Phone: {store?.phone || '-'}</p>
-                    <p style={{ fontSize: '8pt', margin: '2pt 0' }}>NTN / License No: {store?.licenseNumber || 'Pending'}</p>
-                    <div style={{ borderBottom: '1px dashed black', margin: '3mm 0' }}></div>
-                    <h3 style={{ fontSize: '10pt', fontWeight: 'bold', margin: '2mm 0' }}>*** RETURN INVOICE ***</h3>
+                <div style={{ textAlign: 'center', marginBottom: '2mm' }}>
+                    {store?.logoUrl && store?.receiptSettings?.showLogo && (
+                        <div style={{ marginBottom: '2mm' }}>
+                            <img
+                                src={`${api.defaults.baseURL.replace('/api', '')}${store.logoUrl}`}
+                                alt="logo"
+                                loading="eager"
+                                style={{ width: '25mm', height: 'auto', maxHeight: '15mm', objectFit: 'contain' }}
+                            />
+                        </div>
+                    )}
+                    <h2 style={{ fontSize: '12pt', fontWeight: 'bold', margin: '0 0 1pt 0' }}>{store?.name || 'SHIFA HUB PHARMACY'}</h2>
+                    <p style={{ fontSize: '7.5pt', margin: '0' }}>{store?.address || 'Main Bazar Timergara'}</p>
+                    <p style={{ fontSize: '7.5pt', margin: '0' }}>Phone: {store?.phone || '-'}</p>
+                    <p style={{ fontSize: '7pt', margin: '0', opacity: 0.8 }}>DL: {store?.licenseNumber || 'Pending'} | NTN: {store?.ntn || '-'}</p>
+                    <div style={{ borderBottom: '1px dashed black', margin: '2mm 0' }}></div>
+                    <h3 style={{ fontSize: '9pt', fontWeight: 'bold', margin: '1mm 0' }}>*** RETURN INVOICE ***</h3>
                 </div>
 
                 <div style={{ fontSize: '8.5pt', marginBottom: '4mm' }}>
@@ -650,11 +659,14 @@ const Returns = () => {
                         <b>Return Reason:</b> {returnToPrint?.reason || 'Not Specified'}
                     </div>
 
-                    {/* Footer (Step 11) */}
-                    <div style={{ textAlign: 'center', marginTop: '8mm', fontSize: '8pt', borderTop: '1px solid black', paddingTop: '2mm' }}>
-                        <p style={{ margin: '1mm 0', fontWeight: 'bold' }}>Thank You for Trusting Us</p>
-                        <p style={{ margin: '1mm 0' }}>Software Powered by ShifaHub</p>
-                        <p style={{ fontSize: '7pt', color: '#666', marginTop: '2mm' }}>Mall-Style Professional POS | Audited</p>
+                    {/* Footer */}
+                    <div style={{ textAlign: 'center', marginTop: '4mm', fontSize: '7.5pt', borderTop: '0.2mm solid black', paddingTop: '1.5mm' }}>
+                        {store?.receiptSettings?.showFooterMessage && store?.receiptSettings?.footerMessage ? (
+                            <p style={{ margin: '0 0 1mm 0', fontWeight: 'bold', whiteSpace: 'pre-line' }}>{store.receiptSettings.footerMessage}</p>
+                        ) : (
+                            <p style={{ margin: '0 0 1mm 0', fontWeight: 'bold' }}>Thank You for Your Trust</p>
+                        )}
+                        <p style={{ margin: '0', fontSize: '6pt' }}>Powered by ShifaHub</p>
                     </div>
                 </div>
             </div>

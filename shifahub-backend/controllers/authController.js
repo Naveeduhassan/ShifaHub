@@ -1,5 +1,7 @@
 // controllers/authController.js
 import User from '../models/User.js';
+import PendingUser from '../models/PendingUser.js';
+import Store from '../models/Store.js';
 import { createNotification } from '../services/notificationService.js';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
@@ -17,62 +19,33 @@ export const register = async (req, res) => {
       return res.status(400).json({ msg: 'User already exists' });
     }
 
-    // Self-registration is only for store owners (staff must be created by owner)
-    user = new User({
+    // We don't hash here because User.pre('save') handles it.
+    // Storing it in PendingUser momentarily.
+
+    // Generate OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpExpiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
+
+    // Store in PendingUser
+    const pendingUser = new PendingUser({
       name,
       email,
       password,
-      role: 'owner',
-      trialStart: new Date(),
-      trialEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+      otpCode: otp,
+      otpExpiry
     });
 
-    await user.save();
-
-    // Generate OTP for verification
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    user.otpCode = otp;
-    user.otpExpiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes
-    await user.save();
+    await pendingUser.save();
 
     // Send OTP email to the user
     try {
       const template = getTemplate('otp', { otp });
-      await sendEmail(user.email, template.subject, `Your code: ${otp}`, template.html);
+      await sendEmail(email, template.subject, `Your code: ${otp}`, template.html);
     } catch (emailErr) {
       console.error('Failed to send OTP email:', emailErr.message);
     }
 
-    // Notify Super Admin(s) about new registration
-    try {
-      const superAdmins = await User.find({ role: 'superAdmin' });
-      const msg = `${user.name} (${user.email}) registered and started a 1-Month free trial.`;
-      for (const sa of superAdmins) {
-        if (sa.email) {
-          const t = getTemplate('info', { message: msg, title: 'New Registration' });
-          await sendEmail(sa.email, `New Registration: ${user.email}`, msg, t.html);
-        }
-      }
-    } catch (saErr) {
-      console.error('Failed to notify super admins:', saErr.message);
-    }
-
-    const payload = {
-      id: user._id,
-      role: user.role,
-      storeId: user.storeId,
-      permissions: user.permissions // ✅ Include permissions
-    };
-
-    jwt.sign(
-      payload,
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRE },
-      (err, token) => {
-        if (err) throw err;
-        res.json({ token });
-      }
-    );
+    res.json({ msg: 'Verification code sent to your email. Please verify to complete registration.' });
   } catch (err) {
     console.error(err.message);
     res.status(500).send('Server Error');
@@ -82,17 +55,49 @@ export const register = async (req, res) => {
 export const verifyOtp = async (req, res) => {
   const { email, otp } = req.body;
   try {
-    const user = await User.findOne({ email });
-    if (!user) return res.status(404).json({ msg: 'User not found' });
+    const pendingUser = await PendingUser.findOne({ email });
+    if (!pendingUser) return res.status(404).json({ msg: 'Registration session expired or not found' });
 
-    if (!user.otpCode || !user.otpExpiry) return res.status(400).json({ msg: 'No OTP pending' });
-    if (new Date() > user.otpExpiry) return res.status(400).json({ msg: 'OTP expired' });
-    if (otp !== user.otpCode) return res.status(400).json({ msg: 'Invalid OTP' });
+    if (new Date() > pendingUser.otpExpiry) return res.status(400).json({ msg: 'OTP expired' });
+    if (otp !== pendingUser.otpCode) return res.status(400).json({ msg: 'Invalid OTP' });
 
-    user.emailVerified = true;
-    user.otpCode = null;
-    user.otpExpiry = null;
+    // Create Final User
+    const user = new User({
+      name: pendingUser.name,
+      email: pendingUser.email,
+      password: pendingUser.password, // Already hashed
+      role: 'owner',
+      emailVerified: true,
+      trialStart: new Date(),
+      trialEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+    });
+
+    // ✅ RECOVERY LOGIC: Check if this owner has an existing orphaned store
+    const existingStore = await Store.findOne({ ownerEmail: pendingUser.email });
+    if (existingStore) {
+      user.storeId = existingStore._id;
+      existingStore.ownerId = user._id; // Link to new user ID
+      await existingStore.save();
+    }
+
     await user.save();
+
+    // Delete pending record
+    await PendingUser.findByIdAndDelete(pendingUser._id);
+
+    // Notify Super Admin(s) about new registration
+    try {
+      const msg = `${user.name} (${user.email}) verified their email and started a 1-Month free trial.`;
+      await createNotification({
+        role: 'superAdmin',
+        type: 'info',
+        title: 'New Store Registered',
+        message: msg,
+        actionUrl: `/super-admin/stores`
+      });
+    } catch (saErr) {
+      console.error('Failed to notify super admins:', saErr.message);
+    }
 
     // Send welcome notification/email
     try {
@@ -107,7 +112,23 @@ export const verifyOtp = async (req, res) => {
       console.error('Welcome notification failed:', wnErr.message);
     }
 
-    res.json({ msg: 'Email verified' });
+    // Generate Token
+    const payload = {
+      id: user._id,
+      role: user.role,
+      storeId: user.storeId,
+      permissions: user.permissions
+    };
+
+    jwt.sign(
+      payload,
+      process.env.JWT_SECRET,
+      { expiresIn: process.env.JWT_EXPIRE },
+      (err, token) => {
+        if (err) throw err;
+        res.json({ token, msg: 'Email verified and account created' });
+      }
+    );
   } catch (err) {
     console.error('Verify OTP Error:', err.message);
     res.status(500).send('Server Error');
@@ -156,8 +177,8 @@ export const login = async (req, res) => {
       }
     );
   } catch (err) {
-    console.error(err.message);
-    res.status(500).send('Server Error');
+    console.error('Login Error:', err.message);
+    res.status(500).json({ msg: 'Server Error', error: err.message });
   }
 };
 
@@ -184,6 +205,12 @@ export const updateProfile = async (req, res) => {
     if (email && email !== user.email) {
       const existingUser = await User.findOne({ email });
       if (existingUser) return res.status(400).json({ msg: 'Email already in use' });
+
+      // ✅ Update store recovery email if owner changes it
+      if (user.role === 'owner' && user.storeId) {
+        await Store.findByIdAndUpdate(user.storeId, { ownerEmail: email.toLowerCase() });
+      }
+
       user.email = email;
     }
 

@@ -37,6 +37,8 @@ import api from '../../utils/axios';
 import SalesHistory from './SalesHistory';
 import { saveOfflineSale } from '../../utils/offlineDb';
 import BarcodeScanner from '../../components/shared/BarcodeScanner';
+import PermissionGuard from '../../components/shared/PermissionGuard';
+import { PERMISSIONS } from '../../constants/permissions';
 
 
 const Sales = () => {
@@ -160,7 +162,7 @@ const Sales = () => {
             .sort((a, b) => new Date(a.expiry) - new Date(b.expiry)) || [];
 
         if (availableBatches.length === 0 && !med.batchNumber) {
-            alert(t('outOfStock', 'Out of stock!'));
+            toast.error(t('outOfStock', 'Out of stock!'));
             return;
         }
 
@@ -363,7 +365,7 @@ const Sales = () => {
             }
         },
         onError: (error) => {
-            alert(`Checkout failed: ${error.response?.data?.msg || error.message}`);
+            toast.error(`Checkout failed: ${error.response?.data?.msg || error.message}`);
         }
     });
 
@@ -373,10 +375,10 @@ const Sales = () => {
             queryClient.invalidateQueries({ queryKey: ['sales'] });
             setShowReceipt(false);
             resetForm();
-            alert(t('saleCancelled', 'Sale cancelled successfully'));
+            toast.success(t('saleCancelled', 'Sale cancelled successfully'));
         },
         onError: (err) => {
-            alert(err.response?.data?.msg || 'Failed to cancel sale');
+            toast.error(err.response?.data?.msg || 'Failed to cancel sale');
         }
     });
 
@@ -434,11 +436,11 @@ const Sales = () => {
                     createdAt: new Date(),
                 };
                 await saveOfflineSale(offlineSale);
-                alert(t('saleRecorded') + ' (Offline)');
+                toast.success(t('saleRecorded') + ' (Offline)');
                 resetForm();
             } catch (error) {
                 console.error('Offline Sale Error:', error);
-                alert('Failed to record offline sale. Please try again.');
+                toast.error('Failed to record offline sale. Please try again.');
             } finally {
                 setIsOfflineProcessing(false);
             }
@@ -462,7 +464,7 @@ const Sales = () => {
         } catch (err) {
             console.error(err);
             // Show specific error from backend
-            alert(`Sale Failed: ${err.response?.data?.msg || err.message}`);
+            toast.error(`Sale Failed: ${err.response?.data?.msg || err.message}`);
         }
     };
 
@@ -543,7 +545,10 @@ const Sales = () => {
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
                                 onKeyDown={(e) => {
-                                    if (e.key === 'Enter' && store?.receiptSettings?.enableHandheldScanner && searchTerm.length > 3) {
+                                    // Handle Handheld Scanners
+                                    const isScannerEnabled = store?.receiptSettings?.enableHandheldScanner || store?.advancedSettings?.scannerMode === 'pro';
+
+                                    if (e.key === 'Enter' && isScannerEnabled && searchTerm.length > 3) {
                                         // If exact match found or it looks like a barcode, auto-add
                                         if (medicines && medicines.length === 1) {
                                             const med = medicines[0];
@@ -559,7 +564,7 @@ const Sales = () => {
                             />
 
                             {/* Scan Button (Mobile/Tablet specific) */}
-                            {store?.receiptSettings?.enableCameraScanner && (
+                            {store?.optionalExtras?.hasScannerSupport && store?.receiptSettings?.enableCameraScanner && (
                                 <div className={`absolute inset-y-0 ${isRtl ? 'left-4' : 'right-4'} flex items-center gap-2`}>
                                     <button
                                         onClick={() => setShowScanner(true)}
@@ -1268,12 +1273,14 @@ const Sales = () => {
                                 <div className="h-4"></div>
 
                                 <div className="flex gap-3">
-                                    <button
-                                        onClick={handleCancelSale}
-                                        className="flex-1 py-4 bg-red-50 text-red-500 rounded-xl font-bold uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-red-100 transition-colors"
-                                    >
-                                        <X className="w-5 h-5" /> {isRtl ? 'منسوخ کریں' : 'Cancel'}
-                                    </button>
+                                    <PermissionGuard permission={PERMISSIONS.VOID_SALES}>
+                                        <button
+                                            onClick={handleCancelSale}
+                                            className="flex-1 py-4 bg-red-50 text-red-500 rounded-xl font-bold uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-red-100 transition-colors"
+                                        >
+                                            <X className="w-5 h-5" /> {isRtl ? 'منسوخ کریں' : 'Cancel'}
+                                        </button>
+                                    </PermissionGuard>
                                     <button
                                         onClick={() => { setShowReceipt(false); resetForm(); }}
                                         className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-xl font-bold uppercase tracking-widest hover:bg-slate-200 transition-colors"

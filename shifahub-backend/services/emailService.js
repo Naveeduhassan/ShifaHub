@@ -6,22 +6,36 @@ dotenv.config();
 
 // Create a transporter using SMTP
 // NOTE: Support both EMAIL_PASS and EMAIL_PASSWORD env var names for compatibility
-const emailUser = process.env.EMAIL_USER;
-const emailPass = process.env.EMAIL_PASS || process.env.EMAIL_PASSWORD;
-const emailHost = process.env.EMAIL_HOST || 'smtp.gmail.com';
-const emailPort = parseInt(process.env.EMAIL_PORT || '587', 10);
-const emailSecure = process.env.EMAIL_SECURE === 'true' || emailPort === 465;
+const emailUser = (process.env.EMAIL_USER || '').trim();
+const emailPass = (process.env.EMAIL_PASS || process.env.EMAIL_PASSWORD || '').trim();
+const emailHost = (process.env.EMAIL_HOST || 'smtp.gmail.com').trim();
+const emailPort = parseInt((process.env.EMAIL_PORT || '587').trim(), 10);
+const emailSecure = (process.env.EMAIL_SECURE || '').trim() === 'true' || emailPort === 465;
 
-// For development, you can use Mailtrap or a similar service.
-const transporter = nodemailer.createTransport({
-    host: emailHost,
-    port: emailPort,
-    secure: emailSecure,
-    auth: {
-        user: emailUser,
-        pass: emailPass,
-    },
-});
+// Initialize transporter
+let transporterConfig;
+
+if (emailHost.includes('gmail.com')) {
+    transporterConfig = {
+        service: 'gmail',
+        auth: {
+            user: emailUser,
+            pass: emailPass,
+        },
+    };
+} else {
+    transporterConfig = {
+        host: emailHost,
+        port: emailPort,
+        secure: emailSecure,
+        auth: {
+            user: emailUser,
+            pass: emailPass,
+        },
+    };
+}
+
+const transporter = nodemailer.createTransport(transporterConfig);
 
 export const sendEmail = async (to, subject, text, html) => {
     try {
@@ -29,6 +43,12 @@ export const sendEmail = async (to, subject, text, html) => {
             console.warn('⚠️ Email credentials not found in .env (EMAIL_USER/EMAIL_PASS or EMAIL_PASSWORD). Skipping email...');
             return;
         }
+
+        // Professional Debug Logging (Safely masked)
+        const passPreview = emailPass.length > 3 ? emailPass.substring(0, 2) + '*'.repeat(emailPass.length - 2) : '***';
+        console.log(`📧 Connection Debug: User=${emailUser}, Host=${emailHost}, Port=${emailPort}, Secure=${emailSecure}`);
+        console.log(`📧 Password Check: Length=${emailPass.length}, Preview=${passPreview}`);
+        console.log(`📧 Attempting to send email to ${to} with subject: ${subject}`);
 
         const fromName = process.env.EMAIL_FROM_NAME || 'ShifaHub Alerts';
         const fromAddress = `${fromName} <${emailUser}>`;
@@ -45,6 +65,9 @@ export const sendEmail = async (to, subject, text, html) => {
         return info;
     } catch (error) {
         console.error('❌ Email failed to send:', error.message);
+        if (error.message.includes('535')) {
+            console.error('💡 PRO TIP: This usually means "Invalid login". If using Gmail, please use an App Password.');
+        }
     }
 };
 

@@ -1,8 +1,8 @@
-// controllers/staffController.js
 import User from '../models/User.js';
 import { body, validationResult } from 'express-validator';
 import bcrypt from 'bcryptjs';
 import { logAudit } from '../services/auditService.js';
+import { ALL_PERMISSIONS } from '../constants/permissions.js';
 
 export const validateStaff = [
     body('name')
@@ -19,17 +19,7 @@ export const validateStaff = [
         .optional()
         .isArray().withMessage('Permissions must be an array')
         .custom((value) => {
-            const validPermissions = [
-                'view_dashboard',
-                'manage_medicines',
-                'manage_sales',
-                'manage_suppliers',
-                'manage_customers',
-                'view_reports',
-                'manage_staff',
-                'delete_records'
-            ];
-            return value.every(p => validPermissions.includes(p));
+            return value.every(p => ALL_PERMISSIONS.includes(p));
         }).withMessage('Invalid permission')
 ];
 

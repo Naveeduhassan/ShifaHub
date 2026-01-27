@@ -13,6 +13,7 @@ import {
     Download
 } from 'lucide-react';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import Button from '../../components/ui/Button';
 
@@ -25,10 +26,10 @@ const AdminPayments = () => {
     const [selectedIds, setSelectedIds] = useState([]);
 
     // Fetch payments
-    const { data: paymentsData, isLoading } = useQuery({
+    const { data: payments = [], isLoading } = useQuery({
         queryKey: ['admin-payments'],
         queryFn: async () => {
-            const res = await api.get('/subscription/payments/all');
+            const res = await api.get('/super-admin/payments');
             return res.data;
         }
     });
@@ -36,24 +37,26 @@ const AdminPayments = () => {
     // Verify payment mutation
     const verifyMutation = useMutation({
         mutationFn: ({ paymentId, status }) =>
-            api.patch(`/subscription/payments/${paymentId}/verify`, { status }),
+            api.patch(`/super-admin/payments/${paymentId}/approve`, { status }),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
+            toast.success('Payment status updated');
         }
     });
 
-    // Delete payment mutation
+    // Delete payment mutation (Keep current placeholder or update if backend exists)
     const deleteMutation = useMutation({
-        mutationFn: (paymentId) => api.delete(`/subscription/payments/${paymentId}`),
+        mutationFn: (paymentId) => api.delete(`/super-admin/payments/${paymentId}`),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
+            toast.success('Payment record deleted');
         },
         onError: (err) => {
-            alert(err.response?.data?.msg || 'Failed to delete payment');
+            toast.error(err.response?.data?.msg || 'Failed to delete payment');
         }
     });
 
-    const filteredPayments = paymentsData?.payments?.filter(payment => {
+    const filteredPayments = payments?.filter(payment => {
         const matchesStatus = filterStatus === 'all' || payment.status === filterStatus;
         const matchesSearch =
             payment.transactionId?.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -73,8 +76,9 @@ const AdminPayments = () => {
             await api.post('/subscription/payments/bulk-delete', { ids: selectedIds });
             setSelectedIds([]);
             queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
+            toast.success('Payments deleted successfully');
         } catch (err) {
-            alert(err.response?.data?.msg || 'Bulk delete failed');
+            toast.error(err.response?.data?.msg || 'Bulk delete failed');
         }
     };
 
@@ -82,11 +86,12 @@ const AdminPayments = () => {
         if (!selectedIds.length) return;
         if (!window.confirm(`${status === 'completed' ? 'Approve' : 'Reject'} ${selectedIds.length} payments?`)) return;
         try {
-            await Promise.all(selectedIds.map(id => api.patch(`/subscription/payments/${id}/verify`, { status })));
+            await Promise.all(selectedIds.map(id => api.patch(`/super-admin/payments/${id}/approve`, { status })));
             setSelectedIds([]);
             queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
+            toast.success(`Payments ${status === 'completed' ? 'approved' : 'rejected'}`);
         } catch (err) {
-            alert(err.response?.data?.msg || 'Bulk update failed');
+            toast.error(err.response?.data?.msg || 'Bulk update failed');
         }
     };
 

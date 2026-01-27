@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import { Pill, Search, CheckCircle2, Factory, Globe, ArrowRight, Loader2 } from 'lucide-react';
 import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router-dom';
 
 const CatalogImport = () => {
@@ -23,10 +24,10 @@ const CatalogImport = () => {
         mutationFn: (companyIds) => api.post('/medicine/catalog/import', { companyIds }),
         onSuccess: () => {
             queryClient.invalidateQueries(['medicines']);
-            alert('Catalog imported successfully!');
+            toast.success('Catalog imported successfully!');
             navigate('/dashboard/inventory');
         },
-        onError: (err) => alert(err.response?.data?.msg || 'Import failed')
+        onError: (err) => toast.error(err.response?.data?.msg || 'Import failed')
     });
 
     const toggleCompany = (id) => {
