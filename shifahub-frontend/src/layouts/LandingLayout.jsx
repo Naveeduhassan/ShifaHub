@@ -6,6 +6,7 @@ import { Globe, LogIn, LayoutDashboard, Menu, X } from 'lucide-react';
 import { getAuthData, isAuthenticated } from '../utils/auth';
 import { motion, AnimatePresence } from 'framer-motion';
 import logo from '../assets/logo.jpeg';
+import Footer from '../components/layout/Footer';
 
 const LandingLayout = () => {
     const { t, i18n } = useTranslation();
@@ -140,53 +141,7 @@ const LandingLayout = () => {
             </main>
 
             {/* Premium Footer */}
-            <footer className="bg-slate-900 text-white pt-24 pb-12 relative overflow-hidden">
-                <div className="absolute top-0 left-0 w-full h-1 bg-shifa-gradient" />
-                <div className="absolute bottom-0 right-0 w-96 h-96 bg-shifa-blue/5 rounded-full blur-[120px]" />
-
-                <div className="container mx-auto px-6">
-                    <div className="grid grid-cols-1 md:grid-cols-4 gap-16 mb-24">
-                        <div className="md:col-span-2 text-right md:text-left">
-                            <div className={`flex items-center gap-3 mb-8 ${isRtl ? 'justify-end md:justify-start' : ''}`}>
-                                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center">
-                                    <img src={logo} alt="Logo" className="w-8 h-8 rounded-lg" />
-                                </div>
-                                <span className="text-3xl font-black tracking-tighter">{t('shifa')}<span className="text-shifa-green">{t('hub')}</span></span>
-                            </div>
-                            <p className="text-slate-400 font-medium text-lg max-w-md leading-relaxed ml-auto md:ml-0">
-                                {t('home.footerDesc')}
-                            </p>
-                        </div>
-                        <div className={isRtl ? 'text-right' : 'text-left'}>
-                            <h4 className="text-xs font-black uppercase tracking-[0.2em] text-shifa-green mb-8">{t('quickLinks')}</h4>
-                            <ul className="space-y-4 font-bold text-slate-300">
-                                <li><Link to="/" className="hover:text-white transition-colors">{t('nav.home')}</Link></li>
-                                <li><Link to="/about" className="hover:text-white transition-colors">{t('ourStory')}</Link></li>
-                                <li><Link to="/contact" className="hover:text-white transition-colors">{t('support')}</Link></li>
-                                <li><Link to="/auth/login" className="hover:text-white transition-colors">{t('login')}</Link></li>
-                            </ul>
-                        </div>
-                        <div className={isRtl ? 'text-right' : 'text-left'}>
-                            <h4 className="text-xs font-black uppercase tracking-[0.2em] text-shifa-blue mb-8">{t('legal')}</h4>
-                            <ul className="space-y-4 font-bold text-slate-300">
-                                <li><Link to="/privacy" className="hover:text-white transition-colors">{t('privacyPolicy')}</Link></li>
-                                <li><Link to="/terms" className="hover:text-white transition-colors">{t('termsOfUse')}</Link></li>
-                                <li><Link to="/refund" className="hover:text-white transition-colors">Refund Policy</Link></li>
-                                <li><Link to="/sla" className="hover:text-white transition-colors">SLA</Link></li>
-                            </ul>
-                        </div>
-                    </div>
-
-                    <div className={`pt-12 border-t border-slate-800 flex flex-col md:flex-row justify-between items-center gap-8 text-sm font-bold text-slate-500 ${isRtl ? 'md:flex-row-reverse' : ''}`}>
-                        <p dir="ltr">&copy; {new Date().getFullYear()} ShifaHub Technologies. All rights reserved.</p>
-                        <div className="flex gap-8">
-                            <a href="#" className="hover:text-white transition-colors">Twitter</a>
-                            <a href="#" className="hover:text-white transition-colors">LinkedIn</a>
-                            <a href="#" className="hover:text-white transition-colors">Facebook</a>
-                        </div>
-                    </div>
-                </div>
-            </footer>
+            <Footer />
         </div>
     );
 };

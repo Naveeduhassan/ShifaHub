@@ -7,7 +7,8 @@ import Navbar from '../components/layout/Navbar';
 import Header from '../components/layout/Header';
 import { logout } from '../utils/auth';
 import { useSubscription } from '../hooks/useSubscription';
-import { Lock, AlertCircle } from 'lucide-react';
+import { Lock, AlertCircle, AlertTriangle, Info, X, Megaphone } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 
 const DashboardLayout = () => {
     const { i18n, t } = useTranslation();
@@ -101,9 +102,38 @@ const DashboardLayout = () => {
         </button>
     );
 
+    const PlatformAlert = ({ alert }) => {
+        if (!alert || !alert.active || !alert.message) return null;
+
+        const bgColor = alert.type === 'danger' ? 'bg-rose-500' : alert.type === 'warning' ? 'bg-amber-500' : 'bg-shifa-blue';
+        const Icon = alert.type === 'danger' ? AlertTriangle : alert.type === 'warning' ? AlertCircle : Info;
+
+        return (
+            <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                className={`${bgColor} text-white px-6 py-3 flex items-center justify-between gap-4 shadow-lg shadow-black/10`}
+            >
+                <div className="flex items-center gap-3">
+                    <Icon className="w-5 h-5" />
+                    <div className="flex flex-col md:flex-row md:items-center gap-1 md:gap-3">
+                        <span className="font-black uppercase tracking-widest text-[10px] bg-white/20 px-2 py-0.5 rounded">
+                            {alert.title || 'Platform Alert'}
+                        </span>
+                        <p className="text-sm font-bold leading-none">{alert.message}</p>
+                    </div>
+                </div>
+                <div className="flex items-center gap-2 opacity-60 text-[10px] font-black uppercase tracking-widest whitespace-nowrap">
+                    <Megaphone className="w-3 h-3" /> Broadcast
+                </div>
+            </motion.div>
+        );
+    };
+
     if (layout === 'navbar') {
         return (
             <div className={`flex h-screen flex-col bg-gray-50 ${isRtl ? 'font-urdu' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
+                <PlatformAlert alert={store?.systemAlert} />
                 <Navbar isAdmin={false} onMobileMenuOpen={() => setMobileMenuOpen(true)} />
                 <Sidebar isAdmin={false} forceMobile={true} mobileOpen={mobileMenuOpen} onMobileClose={() => setMobileMenuOpen(false)} />
 
@@ -123,6 +153,7 @@ const DashboardLayout = () => {
             <Sidebar isAdmin={false} />
 
             <div className="flex-1 flex flex-col overflow-hidden">
+                <PlatformAlert alert={store?.systemAlert} />
                 <Header onLogout={logout} />
 
                 <main className="flex-1 overflow-x-hidden overflow-y-auto bg-gray-100 p-6 relative">

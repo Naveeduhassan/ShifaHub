@@ -630,3 +630,141 @@ export const deleteCustomer = async (req, res) => {
         res.status(500).json({ msg: 'Server error' });
     }
 };
+// ✅ Generate Customer Statement PDF
+export const generateCustomerStatement = async (req, res) => {
+    const { id } = req.params;
+    const { startDate, endDate } = req.query;
+    const storeId = req.user.storeId;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+        return res.status(400).json({ msg: 'Invalid customer ID' });
+    }
+
+    try {
+        const customer = await Customer.findOne({ _id: id, storeId });
+        if (!customer) return res.status(404).json({ msg: 'Customer not found' });
+
+        const store = await mongoose.model('Store').findById(storeId);
+
+        // Date Range
+        const start = startDate ? new Date(startDate) : new Date(new Date().setDate(new Date().getDate() - 30));
+        const end = endDate ? new Date(endDate) : new Date();
+        end.setHours(23, 59, 59, 999);
+
+        // Fetch Ledger Entries
+        const ledgerEntries = await CustomerLedger.find({
+            storeId,
+            customerId: id,
+            date: { $gte: start, $lte: end }
+        }).sort({ date: 1 });
+
+        // Calculate Opening Balance
+        // Sum of all entries BEFORE start date
+        const prevEntries = await CustomerLedger.aggregate([
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    customerId: new mongoose.Types.ObjectId(id),
+                    date: { $lt: start }
+                }
+            },
+            {
+                $group: {
+                    _id: null,
+                    balanceChange: { $sum: '$balance' }
+                }
+            }
+        ]);
+        const openingBalance = prevEntries.length > 0 ? prevEntries[0].balanceChange : 0;
+
+        // PDF Generation
+        const PDFDocument = (await import('pdfkit')).default;
+        const doc = new PDFDocument({ margin: 40, size: 'A4' });
+
+        res.setHeader('Content-Type', 'application/pdf');
+        res.setHeader('Content-Disposition', `inline; filename=Statement-${customer.name}-${Date.now()}.pdf`);
+        doc.pipe(res);
+
+        // Header
+        doc.fontSize(20).text(store?.name || 'Pharmacy Store', { align: 'center' });
+        doc.fontSize(10).text(store?.address || '', { align: 'center' });
+        doc.moveDown();
+        doc.fontSize(16).text('ACCOUNT STATEMENT', { align: 'center', underline: true });
+        doc.moveDown();
+
+        // Customer Info
+        doc.fontSize(10).text(`Customer: ${customer.name}`);
+        doc.text(`Phone: ${customer.phone}`);
+        doc.text(`Statement Period: ${start.toLocaleDateString()} to ${end.toLocaleDateString()}`);
+        doc.moveDown();
+
+        // Table Header
+        const tableTop = doc.y;
+        const dateX = 50;
+        const descX = 150;
+        const debitX = 350;
+        const creditX = 430;
+        const balX = 500;
+
+        doc.font('Helvetica-Bold');
+        doc.text('Date', dateX, tableTop);
+        doc.text('Description', descX, tableTop);
+        doc.text('Debit (Sale)', debitX, tableTop, { width: 50, align: 'right' });
+        doc.text('Credit (Paid)', creditX, tableTop, { width: 50, align: 'right' });
+        doc.text('Balance', balX, tableTop, { width: 50, align: 'right' });
+
+        doc.moveTo(40, tableTop + 15).lineTo(550, tableTop + 15).stroke();
+        doc.font('Helvetica');
+
+        let y = tableTop + 25;
+        let currentBalance = openingBalance;
+
+        // Opening Balance Row
+        doc.text(start.toLocaleDateString(), dateX, y);
+        doc.text('Opening Balance', descX, y);
+        doc.text(openingBalance.toFixed(2), balX, y, { width: 50, align: 'right' });
+        y += 20;
+
+        // Entries
+        ledgerEntries.forEach(entry => {
+            const dateStr = new Date(entry.date).toLocaleDateString();
+            const desc = entry.description || entry.type;
+            const debit = entry.balance > 0 ? entry.balance : 0; // Sale increases balance
+            const credit = entry.balance < 0 ? Math.abs(entry.balance) : 0; // Payment decreases balance
+
+            // Logic check: balance in ledger is 'signed change'
+            // Running balance is stored but let's calculate to be safe or use stored?
+            // Let's calculate from opening for consistency with the view
+            currentBalance += entry.balance;
+
+            if (y > 700) {
+                doc.addPage();
+                y = 50;
+            }
+
+            doc.text(dateStr, dateX, y);
+            doc.text(desc.substring(0, 35), descX, y);
+            if (debit > 0) doc.text(debit.toFixed(2), debitX, y, { width: 50, align: 'right' });
+            if (credit > 0) doc.text(credit.toFixed(2), creditX, y, { width: 50, align: 'right' });
+            doc.text(currentBalance.toFixed(2), balX, y, { width: 50, align: 'right' });
+
+            y += 20;
+        });
+
+        doc.moveTo(40, y).lineTo(550, y).stroke();
+        y += 10;
+
+        doc.font('Helvetica-Bold');
+        doc.text('Closing Balance:', 350, y);
+        doc.text(currentBalance.toFixed(2), balX, y, { width: 50, align: 'right' });
+
+        // Footer
+        doc.fontSize(8).text('Generated by ShifaHub', 40, 780, { align: 'center', color: 'grey' });
+
+        doc.end();
+
+    } catch (err) {
+        console.error('Statement PDF Error:', err);
+        res.status(500).json({ msg: 'Server error generating statement' });
+    }
+};

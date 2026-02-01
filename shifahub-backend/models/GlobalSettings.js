@@ -13,6 +13,10 @@ const GlobalSettingsSchema = new mongoose.Schema({
         type: Boolean,
         default: true
     },
+    marketplaceEnabled: {
+        type: Boolean,
+        default: true
+    },
     systemAlert: {
         title: { type: String, default: '' },
         message: { type: String, default: '' },

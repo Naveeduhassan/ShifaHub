@@ -95,7 +95,7 @@ const AdminPlanManager = () => {
         { key: 'audit_logs', label: 'Audit Logs & Security Info', icon: Shield },
         { key: 'global_catalog_priority', label: 'Global Catalog Priority', icon: Globe },
         { key: 'dedicated_manager', label: 'Dedicated Accounts Manager', icon: User },
-        { key: 'ai_insights', label: 'AI Prediction Engine', icon: Cpu },
+        { key: 'ai_insights', label: 'Smart Analysis Engine', icon: Cpu },
     ];
 
     return (

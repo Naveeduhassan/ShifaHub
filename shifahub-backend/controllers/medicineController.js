@@ -131,6 +131,7 @@ export const addMedicine = async (req, res) => {
             minStock: parseInt(minStock || 5, 10),
             batches: [newBatch],
             totalStock: totalBaseQuantity, // Initialize with calculated base quantity
+            averagePurchasePrice: parseFloat(purchasePrice), // Initial WAC is just the purchase price
             currentSalePrice: parseFloat(salePrice), // Price of the UNIT (Box) usually
             packing: {
                 unit,
@@ -227,6 +228,24 @@ export const addBatch = async (req, res) => {
             supplierName: supplierName,
             salesman: salesman
         };
+
+        // ✅ Pro Feature: Weighted Average Cost (WAC) Update
+        // Old Value = (Total Stock * Current Avg Price)
+        // New Value = (New Qty * New Purchase Price)
+        // New Avg = (Old Value + New Value) / (Total Stock + New Qty)
+
+        const currentTotalStock = medicine.totalStock || 0;
+        const currentAvgPrice = medicine.averagePurchasePrice || (medicine.batches.length > 0 ? medicine.batches[medicine.batches.length - 1].purchasePrice : 0);
+
+        const oldValue = currentTotalStock * currentAvgPrice;
+        const newValue = totalBaseQuantity * parseFloat(purchasePrice);
+        const newTotalStock = currentTotalStock + totalBaseQuantity;
+
+        if (newTotalStock > 0) {
+            medicine.averagePurchasePrice = (oldValue + newValue) / newTotalStock;
+        } else {
+            medicine.averagePurchasePrice = parseFloat(purchasePrice);
+        }
 
         medicine.batches.push(newBatch);
         await medicine.save(); // Pre-save hook updates totalStock
@@ -370,9 +389,14 @@ export const searchMedicines = async (req, res) => {
     try {
         let filter = { storeId, deleted: { $ne: true } };
 
-        if (type === 'code') {
-            // Search by company code or medicine code
-            // 1. Find suppliers with this code or area code
+        // ✅ Respect autoOutOfStock setting if passed from POS
+        if (req.query.ignoreOutOfStock === 'true') {
+            filter.totalStock = { $gt: 0 };
+        }
+
+        let supplierNames = [];
+        if (type === 'code' || type === 'all') {
+            // Find suppliers with this code or area code
             const suppliers = await Supplier.find({
                 storeId,
                 $or: [
@@ -380,9 +404,10 @@ export const searchMedicines = async (req, res) => {
                     { areaCode: { $regex: safeQuery, $options: 'i' } }
                 ]
             });
+            supplierNames = suppliers.map(s => s.company);
+        }
 
-            const supplierNames = suppliers.map(s => s.company);
-
+        if (type === 'code') {
             filter.$or = [
                 { medicineCode: { $regex: safeQuery, $options: 'i' } },
                 { manufacturer: { $in: supplierNames } }
@@ -394,15 +419,6 @@ export const searchMedicines = async (req, res) => {
             ];
         } else {
             // Default "all" search
-            const suppliers = await Supplier.find({
-                storeId,
-                $or: [
-                    { companyCode: { $regex: safeQuery, $options: 'i' } },
-                    { areaCode: { $regex: safeQuery, $options: 'i' } }
-                ]
-            });
-            const supplierNames = suppliers.map(s => s.company);
-
             filter.$or = [
                 { name: { $regex: safeQuery, $options: 'i' } },
                 { genericName: { $regex: safeQuery, $options: 'i' } },

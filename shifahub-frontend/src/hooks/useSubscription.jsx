@@ -11,7 +11,7 @@ export const useSubscription = () => {
             const res = await api.get('/store/me');
             return res.data;
         },
-        staleTime: 5 * 60 * 1000, // 5 minutes
+        staleTime: 1 * 60 * 1000, // 1 minute
     });
 
     const checkFeature = (featureKey) => {

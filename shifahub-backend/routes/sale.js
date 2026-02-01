@@ -3,10 +3,11 @@ import { createSale, getSales, getSaleById, generateInvoicePDF, getDailySalesRep
 import { protect } from '../middleware/auth.js';
 import checkPermission from '../middleware/checkPermission.js';
 import tenant from '../middleware/tenant.js';
+import { maintenanceCheck } from '../middleware/maintenance.js';
 
 const router = express.Router();
 
-router.use(protect, tenant);
+router.use(protect, tenant, maintenanceCheck);
 
 router.route('/')
   .post(checkPermission('manage_sales'), createSale)

@@ -46,6 +46,8 @@ const MedicineList = () => {
     const [sortConfig, setSortConfig] = useState({ key: 'name', direction: 'ascending' });
     const [page, setPage] = useState(1);
     const searchInputRef = React.useRef(null);
+    const [hasInitializedParams, setHasInitializedParams] = useState(false);
+
 
     // Modals
     const [isModalOpen, setIsModalOpen] = useState(false);
@@ -102,6 +104,34 @@ const MedicineList = () => {
             return res.data;
         }
     });
+
+    // Sync URL Parameters - Moved after useQuery to avoid ReferenceError
+    React.useEffect(() => {
+        const params = new URLSearchParams(window.location.search);
+        const q = params.get('q');
+        const highlight = params.get('highlight');
+        const filter = params.get('filter');
+
+        if (q && !hasInitializedParams) {
+            setSearchTerm(q);
+        }
+
+        if (filter && !hasInitializedParams) {
+            setSpecialFilter(filter);
+        }
+
+        if ((q || filter) && !hasInitializedParams) {
+            setHasInitializedParams(true);
+        }
+
+        if (highlight && data?.medicines) {
+            const med = data.medicines.find(m => m._id === highlight);
+            if (med) {
+                setViewingMedicine(med);
+                setIsDetailsModalOpen(true);
+            }
+        }
+    }, [window.location.search, data?.medicines, hasInitializedParams]);
 
     const { data: suppliers = [] } = useQuery({
         queryKey: ['suppliers'],

@@ -5,6 +5,7 @@ import User from '../models/User.js';
 import { logAudit } from '../services/auditService.js';
 
 import PDFDocument from 'pdfkit';
+import path from 'path';
 
 // ✅ Process a Return
 export const processReturn = async (req, res) => {
@@ -18,20 +19,21 @@ export const processReturn = async (req, res) => {
             return res.status(404).json({ msg: 'Original Invoice not found' });
         }
 
-        // 2. Prevent return if any return record already exists (Strict Policy)
-        if (sale.returns && sale.returns.length > 0) {
-            return res.status(400).json({ msg: 'A return has already been processed for this invoice. Multiple return sessions are not allowed.' });
-        }
 
         // 3. Fetch Staff Details
         const staff = await User.findById(userId);
 
         // 4. Process Items & Update Stock
         let totalGrossRefund = 0;
+        let totalTaxRefund = 0;
+        let totalGstRefund = 0;
+        let totalAdvanceTaxRefund = 0;
+        let totalSaleTaxRefund = 0;
         const returnItems = [];
 
         // Original Discount Percentage for pro-rated calculation
         const discountPercent = sale.discountPercentage || 0;
+        const overallTaxRatio = sale.taxAmount / (sale.subtotal || 1); // For older records fallback
 
         for (const item of items) {
             // Verify item was in original sale
@@ -44,8 +46,11 @@ export const processReturn = async (req, res) => {
                 throw new Error(`Item ${item.name} (Batch: ${item.batchNumber}) was not in this invoice`);
             }
 
-            // Calculate max returnable (already protected by sale.returns check above, but keeping for safety)
-            const previouslyReturned = 0; // Since we check sale.returns.length above
+            // Calculate max returnable
+            const previouslyReturned = sale.returns?.reduce((acc, r) => {
+                const rItem = r.items.find(ri => ri.batchNumber === item.batchNumber && ri.medicineId.toString() === item.medicineId);
+                return acc + (rItem ? rItem.quantity : 0);
+            }, 0) || 0;
             const maxReturnable = soldItem.quantity - previouslyReturned;
 
             if (item.quantity > maxReturnable) {
@@ -54,6 +59,22 @@ export const processReturn = async (req, res) => {
 
             const itemGrossValue = item.quantity * soldItem.salePrice;
             totalGrossRefund += itemGrossValue;
+
+            // Calculate Tax for this item
+            const gstRate = soldItem.gstRate || 0;
+            const advanceTaxRate = soldItem.advanceTaxRate || 0;
+            const saleTaxRate = soldItem.saleTaxRate || 0;
+
+            const gstAmt = (itemGrossValue * gstRate) / 100;
+            const advTaxAmt = (itemGrossValue * advanceTaxRate) / 100;
+            const sTaxAmt = (itemGrossValue * saleTaxRate) / 100;
+
+            const itemTaxAmount = gstAmt + advTaxAmt + sTaxAmt;
+
+            totalTaxRefund += itemTaxAmount;
+            totalGstRefund += gstAmt;
+            totalAdvanceTaxRefund += advTaxAmt;
+            totalSaleTaxRefund += sTaxAmt;
 
             // Fetch medicine for expiry info
             const medicine = await Medicine.findOne({ _id: item.medicineId, storeId });
@@ -67,6 +88,11 @@ export const processReturn = async (req, res) => {
                 quantity: item.quantity,
                 unitPrice: soldItem.salePrice,
                 subtotal: itemGrossValue,
+                taxRate: (gstRate + advanceTaxRate + saleTaxRate),
+                taxAmount: itemTaxAmount,
+                gstAmount: gstAmt,
+                advanceTaxAmount: advTaxAmt,
+                saleTaxAmount: sTaxAmt,
                 condition: item.condition
             });
 
@@ -80,8 +106,8 @@ export const processReturn = async (req, res) => {
         }
 
         // Pro-rated Net Refund Calculation
-        const totalDiscountOnReturn = (totalGrossRefund * discountPercent) / 100;
-        const totalNetValue = totalGrossRefund - totalDiscountOnReturn;
+        const totalDiscountOnReturn = ((totalGrossRefund + totalTaxRefund) * discountPercent) / 100;
+        const totalNetValue = totalGrossRefund + totalTaxRefund - totalDiscountOnReturn;
 
         const actualCashRefund = (manualRefundAmount !== undefined && manualRefundAmount !== '')
             ? Number(manualRefundAmount)
@@ -102,6 +128,10 @@ export const processReturn = async (req, res) => {
             billingStaffEmployeeId: sale.salesmanEmployeeId || 'OWNER',
             items: returnItems,
             totalRefundAmount: actualCashRefund, // Actual cash given back
+            totalTaxRefunded: totalTaxRefund,
+            totalGstRefunded: totalGstRefund,
+            totalAdvanceTaxRefunded: totalAdvanceTaxRefund,
+            totalSaleTaxRefunded: totalSaleTaxRefund,
             calculatedRefundAmount: totalNetValue, // System calculated Net
             isManualRefund: (manualRefundAmount !== undefined && manualRefundAmount !== ''),
             originalTotal: sale.total,
@@ -132,6 +162,7 @@ export const processReturn = async (req, res) => {
             date: new Date(),
             reason,
             totalRefund: totalNetValue,
+            returnId: newReturn._id,
             returnedByEmployeeId: staff.employeeId || 'OWNER',
             items: returnItems.map(i => ({
                 medicineId: i.medicineId,
@@ -152,7 +183,17 @@ export const processReturn = async (req, res) => {
             const debtReduction = totalNetValue - actualCashRefund;
 
             if (debtReduction !== 0) {
-                customer.outstandingBalance = Math.max(0, (customer.outstandingBalance || 0) - debtReduction);
+                const currentBalance = customer.outstandingBalance || 0;
+
+                if (debtReduction > currentBalance) {
+                    // Reduce all debt and put excess in credit
+                    const excess = debtReduction - currentBalance;
+                    customer.outstandingBalance = 0;
+                    customer.credit = (customer.credit || 0) + excess;
+                } else {
+                    customer.outstandingBalance = currentBalance - debtReduction;
+                }
+
                 await customer.save();
 
                 // Record in Ledger
@@ -166,6 +207,7 @@ export const processReturn = async (req, res) => {
                     paidAmount: -actualCashRefund,
                     balance: -debtReduction,
                     runningBalance: customer.outstandingBalance,
+                    customerCredit: customer.credit,
                     receivedBy: staff.name,
                     createdBy: userId
                 });
@@ -240,9 +282,26 @@ export const generateReturnPDF = async (req, res) => {
 
             // Header Box
             doc.rect(30, y, 535, 65).fill('#f8fafc');
-            doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
-            doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || ''}`, 40, y + 30);
-            doc.text(`Phone: ${store?.phone || ''} | NTN/License: ${store?.licenseNumber || 'Pending'}`, 40, y + 42);
+
+            // Add Logo if exists
+            if (store?.receiptSettings?.showLogo && store?.logoUrl) {
+                try {
+                    const logoPath = path.join(process.cwd(), store.logoUrl);
+                    doc.image(logoPath, 40, y + 10, { height: 45 });
+                    doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 100, y + 10);
+                    doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || ''}`, 100, y + 30);
+                    doc.text(`Phone: ${store?.phone || ''} | GST: ${store?.gstNumber || ''} | NTN: ${store?.ntn || ''}`, 100, y + 42);
+                } catch (logoErr) {
+                    // Fallback if logo fails
+                    doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
+                    doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || ''}`, 40, y + 30);
+                    doc.text(`Phone: ${store?.phone || ''} | NTN/License: ${store?.licenseNumber || 'Pending'}`, 40, y + 42);
+                }
+            } else {
+                doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
+                doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || ''}`, 40, y + 30);
+                doc.text(`Phone: ${store?.phone || ''} | GST: ${store?.gstNumber || ''} | NTN/License: ${store?.licenseNumber || 'Pending'}`, 40, y + 42);
+            }
 
             doc.font('Helvetica-Bold').fontSize(12).fillColor('#ef4444').text('*** RETURN INVOICE ***', 400, y + 10, { width: 150, align: 'right' });
             doc.fontSize(10).fillColor('#64748b').text(title, 400, y + 25, { width: 150, align: 'right' });
@@ -316,7 +375,16 @@ export const generateReturnPDF = async (req, res) => {
 
             const grossReturn = returnRecord.items.reduce((acc, i) => acc + i.subtotal, 0);
             drawSummaryRow('Sub Total:', grossReturn.toLocaleString());
-            drawSummaryRow('Tax Returned:', '0');
+
+            if (returnRecord.totalGstRefunded > 0) drawSummaryRow('GST Recovered:', returnRecord.totalGstRefunded.toLocaleString());
+            if (returnRecord.totalAdvanceTaxRefunded > 0) drawSummaryRow('Adv Tax Rec:', returnRecord.totalAdvanceTaxRefunded.toLocaleString());
+            if (returnRecord.totalSaleTaxRefunded > 0) drawSummaryRow('Sale Tax Rec:', returnRecord.totalSaleTaxRefunded.toLocaleString());
+            if (returnRecord.totalTaxRefunded > 0 && !returnRecord.totalGstRefunded && !returnRecord.totalAdvanceTaxRefunded && !returnRecord.totalSaleTaxRefunded) {
+                drawSummaryRow('Tax Recovery:', returnRecord.totalTaxRefunded.toLocaleString());
+            }
+            if (returnRecord.totalTaxRefunded > 0 && !returnRecord.totalGstRefunded) {
+                drawSummaryRow('GST (0%):', '0.00');
+            }
 
             if (returnRecord.originalDiscount > 0) {
                 const perc = returnRecord.originalDiscountPercentage?.toFixed(2) || '0.00';

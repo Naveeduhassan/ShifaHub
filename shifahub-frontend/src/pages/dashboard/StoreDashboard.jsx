@@ -158,7 +158,7 @@ const StoreDashboard = () => {
             positive: false,
             color: 'text-amber-600',
             bg: 'bg-amber-50',
-            path: '/dashboard/medicines'
+            path: '/dashboard/medicines?filter=low_stock'
         },
         {
             label: t('expiringSoon'),
@@ -168,7 +168,7 @@ const StoreDashboard = () => {
             positive: false,
             color: 'text-rose-500',
             bg: 'bg-rose-50',
-            path: '/dashboard/medicines'
+            path: '/dashboard/medicines?filter=expiring'
         }
     ];
 
@@ -185,11 +185,14 @@ const StoreDashboard = () => {
                         <LayoutDashboard className="text-shifa-blue w-10 h-10" />
                         {t('dashboard')}
                     </h1>
-                    <p className="text-slate-500 font-medium mt-1 ml-1 flex items-center gap-2">
+                    <div className="text-slate-500 font-medium mt-1 ml-1 flex items-center gap-2">
                         {t('welcomeBack')}
-                        <span className="w-1.5 h-1.5 rounded-full bg-shifa-green" />
-                        <span className="text-shifa-green font-bold">{t('liveUpdates')}</span>
-                    </p>
+                        <span className="relative flex h-2 w-2">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-shifa-green opacity-75"></span>
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-shifa-green"></span>
+                        </span>
+                        <span className="text-shifa-green font-black uppercase text-[10px] tracking-widest">{t('liveUpdates')}</span>
+                    </div>
                 </div>
 
                 <div className="bg-white px-6 py-4 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
@@ -507,8 +510,8 @@ const StoreDashboard = () => {
                     </div>
                 </div>
 
-                {/* AI Insights Section */}
-                {stats?.advancedSettings?.aiMode && stats.advancedSettings.aiMode !== 'disabled' && (
+                {/* Smart Insights Section */}
+                {stats?.insights?.length > 0 && (
                     <div className="lg:col-span-3">
                         <motion.div
                             initial={{ opacity: 0, scale: 0.98 }}
@@ -517,52 +520,37 @@ const StoreDashboard = () => {
                         >
                             <div className="absolute top-0 right-0 w-96 h-96 bg-shifa-blue/20 rounded-full blur-[100px] -mr-48 -mt-48" />
                             <div className="relative z-10">
-                                <div className="flex items-center gap-3 mb-6">
-                                    <div className="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center backdrop-blur-md border border-white/10">
+                                <div className="flex items-center gap-4 mb-8">
+                                    <div className="w-12 h-12 bg-indigo-500/20 rounded-2xl flex items-center justify-center backdrop-blur-md border border-white/10">
                                         <Sparkles className="w-6 h-6 text-shifa-blue" />
                                     </div>
                                     <div>
-                                        <h3 className="text-2xl font-black tracking-tight">AI {stats.advancedSettings.aiMode === 'predictive' ? 'Inventory Insights' : 'Financial Forecaster'}</h3>
-                                        <p className="text-slate-400 text-sm font-bold uppercase tracking-widest">{isRtl ? 'مشین لرننگ تجزیہ' : 'Powered by ShifaHub ML Engine'}</p>
+                                        <h3 className="text-2xl font-black tracking-tight">{isRtl ? 'اسمارٹ بصیرت' : 'Smart Insights'}</h3>
+                                        <p className="text-slate-400 text-[10px] font-black uppercase tracking-[0.3em]">{isRtl ? 'ڈیٹا پر مبنی تجزیہ' : 'Advanced Logic-Driven Analysis'}</p>
                                     </div>
                                 </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                    {stats.advancedSettings.aiMode === 'predictive' ? (
-                                        <>
-                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
-                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">Stock Trend</p>
-                                                <p className="text-lg font-black text-white">{isRtl ? '85٪ ڈیمانڈ میں اضافہ' : 'Upward Demand (85%)'}</p>
-                                                <p className="text-xs text-shifa-green font-bold mt-1">Stock up on Panadol CF</p>
+                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                    {stats.insights.map((insight, idx) => (
+                                        <motion.div
+                                            key={idx}
+                                            whileHover={{ scale: 1.02 }}
+                                            className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all group"
+                                        >
+                                            <div className="flex items-center justify-between mb-4">
+                                                <div className={`p-2 rounded-xl bg-white/5 text-indigo-300`}>
+                                                    {insight.type === 'inventory' ? <Package className="w-4 h-4" /> :
+                                                        insight.type === 'finance' ? <DollarSign className="w-4 h-4" /> :
+                                                            <TrendingUp className="w-4 h-4" />}
+                                                </div>
+                                                <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-1 rounded-full ${insight.priority === 'high' ? 'bg-rose-500/20 text-rose-300' : 'bg-indigo-500/20 text-indigo-300'}`}>
+                                                    {insight.priority}
+                                                </span>
                                             </div>
-                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
-                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">Risk Score</p>
-                                                <p className="text-lg font-black text-white">{isRtl ? 'کم - 12٪' : 'Low Risk - 12%'}</p>
-                                                <p className="text-xs text-slate-400 font-bold mt-1">Inventory healthy</p>
-                                            </div>
-                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
-                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">AI Tip</p>
-                                                <p className="text-sm font-bold text-slate-300">Sales might increase by 15% next week due to seasonal trends.</p>
-                                            </div>
-                                        </>
-                                    ) : (
-                                        <>
-                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
-                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">Revenue Forecast</p>
-                                                <p className="text-lg font-black text-white">+12% vs Prev Month</p>
-                                                <p className="text-xs text-shifa-green font-bold mt-1">Positive growth projected</p>
-                                            </div>
-                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
-                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">Optimization</p>
-                                                <p className="text-lg font-black text-white">{isRtl ? 'اخراجات میں کمی' : 'Expense Reduction'}</p>
-                                                <p className="text-xs text-slate-400 font-bold mt-1">Utility costs reduced by 5%</p>
-                                            </div>
-                                            <div className="bg-white/5 p-6 rounded-3xl border border-white/5 hover:border-white/20 transition-all">
-                                                <p className="text-[10px] font-black text-slate-500 mb-2 uppercase tracking-widest leading-none">AI Insight</p>
-                                                <p className="text-sm font-bold text-slate-300">Reinvesting 10% of gross profit into marketing could double local reach.</p>
-                                            </div>
-                                        </>
-                                    )}
+                                            <h4 className="font-black text-white text-sm uppercase tracking-tight mb-2 group-hover:text-shifa-blue transition-colors">{insight.title}</h4>
+                                            <p className="text-xs text-slate-400 font-bold leading-relaxed">{insight.message}</p>
+                                        </motion.div>
+                                    ))}
                                 </div>
                             </div>
                         </motion.div>

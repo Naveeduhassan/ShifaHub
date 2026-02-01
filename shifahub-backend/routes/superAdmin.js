@@ -13,7 +13,9 @@ import {
     createPlan, getAllPlans, updatePlan, deletePlan,
     createAnnouncement, getAllAnnouncements, deleteAnnouncement,
     updatePolicy, getPolicyByType,
-    getGlobalAuditLogs
+    getGlobalAuditLogs,
+    getMarketplaceAddons, createMarketplaceAddon, updateMarketplaceAddon, deleteMarketplaceAddon,
+    runSystemCheck, triggerGlobalBackup
 } from '../controllers/superController.js';
 import {
     submitContactForm, getAllMessages, replyToMessage, deleteMessage
@@ -45,6 +47,8 @@ router.get('/recent-activity', auth, roleCheck('superAdmin'), getRecentActivity)
 // System Settings
 router.get('/settings', auth, roleCheck('superAdmin'), getGlobalSettings);
 router.put('/settings', auth, roleCheck('superAdmin'), updateGlobalSettings);
+router.get('/health-check', auth, roleCheck('superAdmin'), runSystemCheck);
+router.post('/backup-trigger', auth, roleCheck('superAdmin'), triggerGlobalBackup);
 
 // Help & Contact Management
 router.post('/contact', submitContactForm); // Public submission
@@ -81,6 +85,12 @@ router.get('/legal/:type', getPolicyByType);
 
 // Security Audit
 router.get('/audit', auth, roleCheck('superAdmin'), getGlobalAuditLogs);
+
+// Marketplace Add-on Management
+router.get('/marketplace/addons', auth, roleCheck('superAdmin'), getMarketplaceAddons);
+router.post('/marketplace/addons', auth, roleCheck('superAdmin'), createMarketplaceAddon);
+router.put('/marketplace/addons/:id', auth, roleCheck('superAdmin'), updateMarketplaceAddon);
+router.delete('/marketplace/addons/:id', auth, roleCheck('superAdmin'), deleteMarketplaceAddon);
 
 // Global Catalog Management
 router.post('/catalog/companies', auth, roleCheck('superAdmin'), createGlobalCompany);

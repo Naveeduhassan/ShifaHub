@@ -9,7 +9,8 @@ import {
     Download,
     CheckCircle2,
     XCircle,
-    Info
+    Info,
+    Plus
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import api from '../../utils/axios';
@@ -30,12 +31,24 @@ const BackupRestore = ({ isRtl }) => {
         }
     });
 
-    // 2. Restore Mutation
+    // 2. Create Manual Backup Mutation
+    const createBackupMutation = useMutation({
+        mutationFn: () => api.post('/backups/create'),
+        onSuccess: (data) => {
+            toast.success(data.data.msg || 'Backup created successfully!');
+            refetch();
+        },
+        onError: (err) => {
+            toast.error(err.response?.data?.msg || 'Failed to create backup');
+        }
+    });
+
+    // 3. Restore Mutation
     const restoreMutation = useMutation({
         mutationFn: (fileName) => api.post('/backups/restore', { fileName }),
         onSuccess: (data) => {
             toast.success(data.data.msg);
-            setTimeout(() => window.location.reload(), 1500); // Small delay to let user see the toast
+            setTimeout(() => window.location.reload(), 1500);
         },
         onError: (err) => {
             toast.error(err.response?.data?.msg || 'Restoration failed');
@@ -52,6 +65,10 @@ const BackupRestore = ({ isRtl }) => {
     const handleConfirmRestore = () => {
         if (confirmText !== 'RESTORE') return;
         restoreMutation.mutate(selectedBackup.fileName);
+    };
+
+    const handleDownload = (fileName) => {
+        window.open(`${api.defaults.baseURL}/backups/download/${fileName}`, '_blank');
     };
 
     const formatSize = (bytes) => {
@@ -84,6 +101,24 @@ const BackupRestore = ({ isRtl }) => {
                 </div>
             </div>
 
+            {/* Create Manual Backup Button */}
+            <div className="flex justify-end">
+                <motion.button
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => createBackupMutation.mutate()}
+                    disabled={createBackupMutation.isPending}
+                    className="bg-shifa-blue text-white px-6 py-3 rounded-2xl font-black text-sm shadow-xl shadow-shifa-blue/20 flex items-center gap-2 hover:bg-shifa-blue-dark transition-all disabled:opacity-70"
+                >
+                    {createBackupMutation.isPending ? (
+                        <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                    ) : (
+                        <Plus className="w-4 h-4" />
+                    )}
+                    {isRtl ? 'نیا بیک اپ بنائیں' : 'Create Backup Now'}
+                </motion.button>
+            </div>
+
             {/* Backup List */}
             <div className="space-y-4">
                 <div className={`flex items-center justify-between mb-2 ${isRtl ? 'flex-row-reverse' : ''}`}>
@@ -109,7 +144,7 @@ const BackupRestore = ({ isRtl }) => {
                             {isRtl ? 'کوئی بیک اپ نہیں ملا' : 'No backups found yet.'}
                         </p>
                         <p className="text-slate-400 text-xs mt-1">
-                            {isRtl ? 'پہلا بیک اپ اگلے اتوار کو خود بخود بن جائے گا۔' : 'The first weekly backup will be created this Sunday.'}
+                            {isRtl ? 'پہلا بیک اپ اگلے اتوار کو خود بخود بن جائے گا۔' : 'Create a manual backup or wait for the automated weekly backup this Sunday.'}
                         </p>
                     </div>
                 ) : (
@@ -132,19 +167,28 @@ const BackupRestore = ({ isRtl }) => {
                                                 {formatSize(backup.size)}
                                             </span>
                                             <span className="text-[10px] text-slate-400 font-bold">
-                                                {backup.fileName}
+                                                {backup.fileName.includes('manual') ? (isRtl ? '(دستی)' : '(Manual)') : (isRtl ? '(خودکار)' : '(Auto)')}
                                             </span>
                                         </div>
                                     </div>
                                 </div>
 
-                                <button
-                                    onClick={() => handleOpenRestore(backup)}
-                                    className="p-3 bg-red-50 text-red-500 rounded-2xl hover:bg-red-500 hover:text-white transition-all shadow-sm flex items-center gap-2 font-black text-xs px-5"
-                                >
-                                    <RotateCcw className="w-4 h-4" />
-                                    {isRtl ? 'بحال کریں' : 'Restore'}
-                                </button>
+                                <div className={`flex gap-2 ${isRtl ? 'flex-row-reverse' : ''}`}>
+                                    <button
+                                        onClick={() => handleDownload(backup.fileName)}
+                                        className="p-3 bg-slate-50 text-slate-600 rounded-2xl hover:bg-slate-100 transition-all shadow-sm flex items-center gap-2 font-black text-xs px-4"
+                                        title={isRtl ? 'ڈاؤن لوڈ کریں' : 'Download'}
+                                    >
+                                        <Download className="w-4 h-4" />
+                                    </button>
+                                    <button
+                                        onClick={() => handleOpenRestore(backup)}
+                                        className="p-3 bg-red-50 text-red-500 rounded-2xl hover:bg-red-500 hover:text-white transition-all shadow-sm flex items-center gap-2 font-black text-xs px-4"
+                                    >
+                                        <RotateCcw className="w-4 h-4" />
+                                        {isRtl ? 'بحال کریں' : 'Restore'}
+                                    </button>
+                                </div>
                             </div>
                         ))}
                     </div>

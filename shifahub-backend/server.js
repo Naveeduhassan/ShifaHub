@@ -30,12 +30,15 @@ import reportRoutes from './routes/report.js';
 import subscriptionRoutes from './routes/subscription.js';
 import paymentRoutes from './routes/payment.js';
 import analyticsRoutes from './routes/analytics.js';
+import inventoryReportRoutes from './routes/inventoryReport.js';
 import expenseRoutes from './routes/expense.js';
 import ledgerRoutes from './routes/ledger.js';
 import backupRoutes from './routes/backup.js';
 import logoUploadRoutes from './routes/logoUpload.js';
 import returnRoutes from './routes/return.js';
 import auditRoutes from './routes/audit.js';
+import financialReportRoutes from './routes/financialReport.js';
+import staffReportRoutes from './routes/staffReport.js';
 import path from 'path';
 
 // Initialize Express app
@@ -72,7 +75,7 @@ app.use(
 // Rate Limiting
 const limiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 100,
+  max: 1000,
   standardHeaders: true,
   legacyHeaders: false,
   handler: (req, res) => {
@@ -100,23 +103,26 @@ app.use(express.urlencoded({ extended: true }));
 app.use('/api/auth', authRoutes);
 app.use('/api/super-admin', superAdminRoutes);
 app.use('/api/legal', legalRoutes);
-app.use('/api/store', maintenanceCheck, storeRoutes);
+app.use('/api/store', storeRoutes);
 app.use('/api/store', logoUploadRoutes);
-app.use('/api/medicine', maintenanceCheck, medicineRoutes);
-app.use('/api/supplier', maintenanceCheck, supplierRoutes);
-app.use('/api/customer', maintenanceCheck, customerRoutes);
-app.use('/api/sale', maintenanceCheck, saleRoutes);
-app.use('/api/return', maintenanceCheck, returnRoutes);
+app.use('/api/medicine', medicineRoutes);
+app.use('/api/supplier', supplierRoutes);
+app.use('/api/customer', customerRoutes);
+app.use('/api/sale', saleRoutes);
+app.use('/api/return', returnRoutes);
 app.use('/api/notifications', notificationRoutes);
-app.use('/api/staff', maintenanceCheck, staffRoutes);
-app.use('/api/report', maintenanceCheck, reportRoutes);
+app.use('/api/staff', staffRoutes);
+app.use('/api/report', reportRoutes);
 app.use('/api/subscription', subscriptionRoutes);
 app.use('/api/payment', paymentRoutes);
-app.use('/api/analytics', maintenanceCheck, analyticsRoutes);
-app.use('/api/expenses', maintenanceCheck, expenseRoutes);
-app.use('/api/ledger', maintenanceCheck, ledgerRoutes);
+app.use('/api/analytics', analyticsRoutes);
+app.use('/api/inventory-report', inventoryReportRoutes);
+app.use('/api/expenses', expenseRoutes);
+app.use('/api/ledger', ledgerRoutes);
 app.use('/api/audit', auditRoutes);
 app.use('/api/backups', backupRoutes);
+app.use('/api/financial-report', financialReportRoutes);
+app.use('/api/staff-report', staffReportRoutes);
 
 // Static Uploads
 const __dirname = path.resolve();

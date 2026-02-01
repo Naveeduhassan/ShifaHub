@@ -104,6 +104,8 @@ const medicineSchema = new mongoose.Schema({
 
     // Legacy support / Convenience fields (optional, can be derived)
     // We might want to keep the "current" or "default" price for quick access
+    // Pro Feature: Weighted Average Cost (WAC)
+    averagePurchasePrice: { type: Number, default: 0 },
     currentSalePrice: { type: Number },
 
     deleted: { type: Boolean, default: false },

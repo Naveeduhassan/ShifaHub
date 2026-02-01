@@ -3,22 +3,22 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
     Activity, Shield, Zap, Database,
-    RefreshCw, AlertTriangle, CheckCircle,
-    Power, Settings, Save, Server, Globe
+    RefreshCw, CheckCircle,
+    Power, Settings, Server, Globe
 } from 'lucide-react';
 import api from '../../utils/axios';
 import toast from 'react-hot-toast';
 
 const SystemMaintenance = () => {
     const queryClient = useQueryClient();
-    const [isSaving, setIsSaving] = useState(false);
 
     const { data: settings, isLoading } = useQuery({
         queryKey: ['admin-global-settings'],
         queryFn: async () => {
             const res = await api.get('/super-admin/settings');
             return res.data;
-        }
+        },
+        refetchOnWindowFocus: false // Prevents wiping inputs when switching tabs
     });
 
     const updateMutation = useMutation({
@@ -26,16 +26,34 @@ const SystemMaintenance = () => {
         onSuccess: () => {
             queryClient.invalidateQueries(['admin-global-settings']);
             toast.success('System settings updated');
+            setHasLoaded(false);
         }
+    });
+
+    const { data: health, refetch: refetchHealth, isFetching: isScanning } = useQuery({
+        queryKey: ['system-health'],
+        queryFn: async () => {
+            const res = await api.get('/super-admin/health-check');
+            return res.data;
+        }
+    });
+
+    const backupMutation = useMutation({
+        mutationFn: () => api.post('/super-admin/backup-trigger'),
+        onSuccess: () => {
+            queryClient.invalidateQueries(['admin-global-settings']);
+            toast.success('Full network snapshot completed!');
+        },
+        onError: () => toast.error('Backup failed. Check logs.')
     });
 
     if (isLoading) return <div className="p-10 text-center font-bold animate-pulse text-slate-400 uppercase tracking-widest">Checking System Vitals...</div>;
 
     const healthStats = [
-        { label: 'Core API', status: 'Healthy', color: 'text-emerald-500' },
-        { label: 'Database', status: 'Connected', color: 'text-emerald-500' },
-        { label: 'Storage', status: '92% Free', color: 'text-emerald-500' },
-        { label: 'Real-time Sync', status: 'Operational', color: 'text-emerald-500' },
+        { label: 'Core API', status: health?.api || 'Checking...', color: health?.api === 'Operational' ? 'text-emerald-500' : 'text-rose-500' },
+        { label: 'Database', status: health?.db || 'Checking...', color: health?.db === 'Connected' ? 'text-emerald-500' : 'text-rose-500' },
+        { label: 'Storage', status: health?.storage || 'Calculating...', color: 'text-emerald-500' },
+        { label: 'Latency', status: health?.latency || 'Waiting...', color: 'text-amber-500' },
     ];
 
     return (
@@ -69,8 +87,12 @@ const SystemMaintenance = () => {
                                 </div>
                             ))}
                         </div>
-                        <button className="w-full mt-8 py-4 bg-white/10 hover:bg-white/20 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2">
-                            <RefreshCw className="w-3 h-3" /> Trigger System Scan
+                        <button
+                            onClick={() => refetchHealth()}
+                            disabled={isScanning}
+                            className="w-full mt-8 py-4 bg-white/10 hover:bg-white/20 border border-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-2 disabled:opacity-50"
+                        >
+                            <RefreshCw className={`w-3 h-3 ${isScanning ? 'animate-spin' : ''}`} /> {isScanning ? 'Scanning Cluster...' : 'Trigger System Scan'}
                         </button>
                     </div>
 
@@ -88,8 +110,12 @@ const SystemMaintenance = () => {
                             </div>
                             <Shield className="text-emerald-500 w-6 h-6" />
                         </div>
-                        <button className="w-full py-4 bg-shifa-blue text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-shifa-blue/20 hover:scale-105 transition-all">
-                            Snap Network Image
+                        <button
+                            onClick={() => backupMutation.mutate()}
+                            disabled={backupMutation.isPending}
+                            className="w-full py-4 bg-shifa-blue text-white rounded-2xl text-[10px] font-black uppercase tracking-widest shadow-lg shadow-shifa-blue/20 hover:scale-105 transition-all disabled:opacity-50 disabled:scale-100"
+                        >
+                            {backupMutation.isPending ? 'Processing Image...' : 'Snap Network Image'}
                         </button>
                     </div>
                 </div>
@@ -131,51 +157,23 @@ const SystemMaintenance = () => {
                             </button>
                         </div>
 
-                        {/* System Alert Editor */}
-                        <div className="space-y-6 pt-10 border-t border-slate-50">
-                            <div className="flex items-center justify-between">
+                        {/* Marketplace Toggle */}
+                        <div className="flex items-center justify-between gap-10">
+                            <div>
                                 <h3 className="text-2xl font-black text-slate-900 tracking-tight flex items-center gap-3">
-                                    <AlertTriangle className="w-6 h-6 text-amber-500" />
-                                    Global Platform Alert
+                                    <Zap className={`w-6 h-6 ${settings?.marketplaceEnabled ? 'text-amber-500' : 'text-slate-300'}`} />
+                                    Marketplace Visibility
                                 </h3>
-                                <div
-                                    onClick={() => updateMutation.mutate({ systemAlert: { ...settings.systemAlert, active: !settings.systemAlert.active } })}
-                                    className={`w-20 h-10 rounded-full cursor-pointer transition-all relative p-1 ${settings?.systemAlert?.active ? 'bg-amber-500' : 'bg-slate-200'}`}
-                                >
-                                    <div className={`w-8 h-8 rounded-full bg-white shadow-lg transition-all ${settings?.systemAlert?.active ? 'translate-x-10' : 'translate-x-0'}`} />
-                                </div>
+                                <p className="text-slate-500 font-medium mt-1">Control whether Store Owners can see the Marketplace & Add-ons section.</p>
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-2">Alert Title</label>
-                                    <input
-                                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl text-sm font-bold text-slate-700 focus:bg-white transition-all outline-none"
-                                        value={settings?.systemAlert?.title}
-                                        onChange={e => updateMutation.mutate({ systemAlert: { ...settings.systemAlert, title: e.target.value } })}
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-2">Alert Type</label>
-                                    <select
-                                        className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl text-sm font-bold text-slate-700 focus:bg-white transition-all outline-none appearance-none"
-                                        value={settings?.systemAlert?.type}
-                                        onChange={e => updateMutation.mutate({ systemAlert: { ...settings.systemAlert, type: e.target.value } })}
-                                    >
-                                        <option value="info">Information</option>
-                                        <option value="warning">System Warning</option>
-                                        <option value="danger">Urgent Action Required</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div className="space-y-2">
-                                <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest px-2">Alert Message</label>
-                                <textarea
-                                    className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-3xl text-sm font-bold text-slate-700 focus:bg-white transition-all outline-none h-24"
-                                    value={settings?.systemAlert?.message}
-                                    onChange={e => updateMutation.mutate({ systemAlert: { ...settings.systemAlert, message: e.target.value } })}
-                                />
-                            </div>
+                            <button
+                                onClick={() => updateMutation.mutate({ marketplaceEnabled: !settings?.marketplaceEnabled })}
+                                className={`w-20 h-10 rounded-full transition-all relative p-1 ${settings?.marketplaceEnabled ? 'bg-amber-500' : 'bg-slate-200'}`}
+                            >
+                                <div className={`w-8 h-8 rounded-full bg-white shadow-lg transition-all ${settings?.marketplaceEnabled ? 'translate-x-10' : 'translate-x-0'}`} />
+                            </button>
                         </div>
+
                     </div>
                 </div>
             </div>

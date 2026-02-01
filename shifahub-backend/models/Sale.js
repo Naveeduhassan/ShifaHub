@@ -12,6 +12,14 @@ const SaleItemSchema = new mongoose.Schema({
   salePrice: { type: Number, required: true },
   purchasePrice: { type: Number }, // Track COGS
   quantity: { type: Number, required: true },
+  taxRate: { type: Number, default: 0 }, // Store aggregate percentage (GST + Advance + Sale)
+  taxAmount: { type: Number, default: 0 }, // Store aggregate fixed amount
+  gstRate: { type: Number, default: 0 },
+  advanceTaxRate: { type: Number, default: 0 },
+  saleTaxRate: { type: Number, default: 0 },
+  gstAmount: { type: Number, default: 0 },
+  advanceTaxAmount: { type: Number, default: 0 },
+  saleTaxAmount: { type: Number, default: 0 },
   total: { type: Number, required: true },
 });
 
@@ -32,7 +40,10 @@ const SaleSchema = new mongoose.Schema({
   subtotal: { type: Number, required: true },
   discountAmount: { type: Number, default: 0 }, // Fixed discount amount
   discountPercentage: { type: Number, default: 0 }, // New discount percentage field
-  taxAmount: { type: Number, default: 0 }, // New: Tax
+  taxAmount: { type: Number, default: 0 }, // Aggregate Tax
+  gstAmount: { type: Number, default: 0 },
+  advanceTaxAmount: { type: Number, default: 0 },
+  saleTaxAmount: { type: Number, default: 0 },
   total: { type: Number, required: true },
   paidAmount: { type: Number, required: true },
   changeDue: { type: Number, default: 0 },
@@ -58,8 +69,12 @@ const SaleSchema = new mongoose.Schema({
       medicineId: { type: mongoose.Schema.Types.ObjectId, ref: 'Medicine' },
       batchNumber: String,
       quantity: Number,
-      amount: Number
-    }]
+      amount: Number,
+      taxRecovered: Number
+    }],
+    returnVerifiedBy: String,
+    staffRoleSnapshot: String,
+    returnId: { type: mongoose.Schema.Types.ObjectId, ref: 'Return' }
   }],
   refundedAmount: { type: Number, default: 0 },
   invoiceNumber: { type: String }, // ✅ No unique constraint

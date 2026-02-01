@@ -60,6 +60,20 @@ const SupplierSchema = new mongoose.Schema({
     type: Boolean,
     default: true,
   },
+  // Pro Features: B2B Logic
+  paymentTerms: {
+    type: String,
+    enum: ['Net 15', 'Net 30', 'Net 60', 'Immediate'],
+    default: 'Net 30'
+  },
+  creditLimit: {
+    type: Number,
+    default: 0 // 0 = Unknown/Unlimited
+  },
+  taxId: {
+    type: String, // NTN/STRN
+    trim: true
+  },
   totalPurchases: {
     type: Number,
     default: 0,

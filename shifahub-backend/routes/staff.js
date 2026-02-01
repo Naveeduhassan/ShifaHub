@@ -10,11 +10,12 @@ import {
 import auth from '../middleware/auth.js';
 import checkPermission from '../middleware/checkPermission.js';
 import tenant from '../middleware/tenant.js';
+import { maintenanceCheck } from '../middleware/maintenance.js';
 
 const router = Router();
 
-// All routes require auth + tenant + manage_staff permission
-router.use(auth, tenant, checkPermission('manage_staff'));
+// All routes require auth + tenant + maintenance_awareness + manage_staff permission
+router.use(auth, tenant, maintenanceCheck, checkPermission('manage_staff'));
 
 router.get('/', getStaff);
 router.post('/', validateStaff, addStaff);

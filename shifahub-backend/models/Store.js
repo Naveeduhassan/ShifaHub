@@ -79,6 +79,7 @@ const StoreSchema = new mongoose.Schema({
   },
   logoUrl: { type: String, default: '' },
   ntn: { type: String, default: '' },
+  gstNumber: { type: String, default: '' },
   whatsapp: { type: String, default: '' },
   currency: { type: String, default: 'PKR' },
 

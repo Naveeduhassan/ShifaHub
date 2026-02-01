@@ -10,10 +10,11 @@ import {
 import auth from '../middleware/auth.js';
 import checkPermission from '../middleware/checkPermission.js';
 import tenant from '../middleware/tenant.js';
+import { maintenanceCheck } from '../middleware/maintenance.js';
 
 const router = express.Router();
 
-router.use(auth, tenant);
+router.use(auth, tenant, maintenanceCheck);
 
 // Customer Ledger
 router.get('/customer/:customerId', checkPermission(['manage_customers', 'view_financial_reports']), getCustomerLedger);

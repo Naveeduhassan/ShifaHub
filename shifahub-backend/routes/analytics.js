@@ -1,24 +1,32 @@
-// routes/analytics.js
-import { Router } from 'express';
+import express from 'express';
+import protect from '../middleware/auth.js';
 import {
-    getPlatformOverview,
-    getRevenueAnalytics,
-    getStoreGrowth,
-    getTopStores,
-    getSubscriptionAnalytics
+    getProfitAndLoss,
+    getSalesVelocity,
+    getGrowthTrends,
+    getBusinessVitality
 } from '../controllers/analyticsController.js';
-import auth from '../middleware/auth.js';
-import roleCheck from '../middleware/roleCheck.js';
 
-const router = Router();
+const router = express.Router();
 
-// All routes require super admin
-router.use(auth, roleCheck('superAdmin'));
+// @route   GET /api/analytics/profit-loss
+// @desc    Get Detailed P&L (Gross vs Net)
+// @access  Owner
+router.get('/profit-loss', protect, getProfitAndLoss);
 
-router.get('/overview', getPlatformOverview);
-router.get('/revenue', getRevenueAnalytics);
-router.get('/store-growth', getStoreGrowth);
-router.get('/top-stores', getTopStores);
-router.get('/subscriptions', getSubscriptionAnalytics);
+// @route   GET /api/analytics/inventory-velocity
+// @desc    Get Sales Velocity (Fast Movers, Dead Stock)
+// @access  Owner
+router.get('/inventory-velocity', protect, getSalesVelocity);
+
+// @route   GET /api/analytics/growth-trends
+// @desc    Get Multi-month Revenue & Profit trends
+// @access  Owner
+router.get('/growth-trends', protect, getGrowthTrends);
+
+// @route   GET /api/analytics/vitality
+// @desc    Get Advance metrics (Turnover, etc.)
+// @access  Owner
+router.get('/vitality', protect, getBusinessVitality);
 
 export default router;

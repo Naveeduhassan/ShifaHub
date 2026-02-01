@@ -52,6 +52,7 @@ const AdminTeam = lazy(() => import('./pages/admin/AdminTeam'));
 const FeatureFlagManager = lazy(() => import('./pages/admin/FeatureFlagManager'));
 const CustomFeatureRequests = lazy(() => import('./pages/admin/CustomFeatureRequests'));
 const AdminSecurity = lazy(() => import('./pages/admin/AdminSecurity'));
+const AdminAddonManager = lazy(() => import('./pages/admin/AdminAddonManager'));
 
 // Store Dashboard Pages
 const Sales = lazy(() => import('./pages/sales/Sales'));
@@ -70,9 +71,13 @@ const ExpenseList = lazy(() => import('./pages/expenses/ExpenseList'));
 const CustomerLedger = lazy(() => import('./pages/ledger/CustomerLedger'));
 const SupplierLedger = lazy(() => import('./pages/ledger/SupplierLedger'));
 const CatalogImport = lazy(() => import('./pages/inventory/CatalogImport'));
-const AuditLogs = lazy(() => import('./pages/reports/AuditLogs'));
+const InventoryIntelligence = lazy(() => import('./pages/reports/InventoryIntelligence'));
+const FinancialHealth = lazy(() => import('./pages/reports/FinancialHealth'));
+const SalesAnalytics = lazy(() => import('./pages/reports/SalesAnalytics'));
+const OperationalIntelligence = lazy(() => import('./pages/reports/OperationalIntelligence'));
 const LegalDashboard = lazy(() => import('./pages/dashboard/LegalDashboard'));
 const HelpCenter = lazy(() => import('./pages/common/HelpCenter'));
+const StoreAddons = lazy(() => import('./pages/dashboard/StoreAddons'));
 
 // Legal Pages
 const Terms = lazy(() => import('./pages/legal/Terms'));
@@ -130,6 +135,7 @@ function App() {
             <Route path="subscriptions" element={<AdminSubscriptions />} />
             <Route path="payments" element={<AdminPayments />} />
             <Route path="features" element={<FeatureFlagManager />} />
+            <Route path="marketplace/manager" element={<AdminAddonManager />} />
             <Route path="custom-features" element={<CustomFeatureRequests />} />
             <Route path="catalog" element={<GlobalCatalog />} />
             <Route path="contacts" element={<ContactMessages />} />
@@ -137,6 +143,7 @@ function App() {
             <Route path="system" element={<SystemMaintenance />} />
             <Route path="security" element={<AdminSecurity />} />
             <Route path="legal" element={<LegalManager />} />
+            <Route path="settings" element={<Navigate to="/admin/profile" replace />} />
             <Route path="profile" element={<AdminProfile />} />
             <Route path="help" element={<HelpCenter />} />
           </Route>
@@ -151,6 +158,7 @@ function App() {
             }
           >
             <Route index element={<StoreDashboard />} />
+            <Route path="marketplace" element={<StoreAddons />} />
             <Route path="medicines" element={
               <PermissionRoute required="manage_medicines">
                 <MedicineList />
@@ -206,11 +214,25 @@ function App() {
                 <Reports />
               </PermissionRoute>
             } />
-            {/* SECURITY: Audit logs restricted to owner role only */}
-            <Route path="audit" element={
-              <RoleRoute allowedRoles={['owner']}>
-                <AuditLogs />
-              </RoleRoute>
+            <Route path="reports/sales-analytics" element={
+              <PermissionRoute required="view_reports">
+                <SalesAnalytics />
+              </PermissionRoute>
+            } />
+            <Route path="reports/inventory-intelligence" element={
+              <PermissionRoute required="view_reports">
+                <InventoryIntelligence />
+              </PermissionRoute>
+            } />
+            <Route path="reports/financial-health" element={
+              <PermissionRoute required="view_reports">
+                <FinancialHealth />
+              </PermissionRoute>
+            } />
+            <Route path="reports/operational-intelligence" element={
+              <PermissionRoute required="view_reports">
+                <OperationalIntelligence />
+              </PermissionRoute>
             } />
             <Route path="notifications" element={<Notifications />} />
             <Route path="subscription" element={<MySubscription />} />

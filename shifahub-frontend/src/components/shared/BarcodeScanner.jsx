@@ -4,13 +4,14 @@ import { Html5QrcodeScanner } from 'html5-qrcode';
 import { X, Camera, Zap } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
-const BarcodeScanner = ({ onScan, onClose, isRtl }) => {
+const BarcodeScanner = ({ onScan, onClose, isRtl, mode = 'standard' }) => {
     const [scanner, setScanner] = useState(null);
 
     useEffect(() => {
+        const isPro = mode === 'pro';
         const qrScanner = new Html5QrcodeScanner("reader", {
-            fps: 10,
-            qrbox: { width: 250, height: 250 },
+            fps: isPro ? 25 : 10,
+            qrbox: isPro ? { width: 320, height: 320 } : { width: 250, height: 250 },
             rememberLastUsedCamera: true,
             supportedScanTypes: [0, 1] // Handle both Barcode and QR
         });

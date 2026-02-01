@@ -35,7 +35,7 @@ const FeatureFlagManager = () => {
     const ALL_FEATURE_KEYS = [
         { key: 'advance_analytics', label: 'Advanced Analytics', icon: Layout },
         { key: 'audit_logs', label: 'Security Audit Logs', icon: Shield },
-        { key: 'ai_insights', label: 'AI Prediction Engine', icon: Cpu },
+        { key: 'ai_insights', label: 'Smart Analysis Engine', icon: Cpu },
         { key: 'multiple_branches', label: 'Multi-Branch Support', icon: Star },
         { key: 'priority_support', label: '24/7 Priority Support', icon: Crown },
         { key: 'unlimited_users', label: 'Unlimited Staff', icon: Plus },
@@ -80,8 +80,8 @@ const FeatureFlagManager = () => {
                                     key={store._id}
                                     onClick={() => setSelectedStore(store)}
                                     className={`w-full flex items-center gap-3 p-4 rounded-2xl border transition-all text-left ${selectedStore?._id === store._id
-                                            ? 'bg-slate-900 border-slate-900 text-white shadow-xl translate-x-1'
-                                            : 'bg-white border-slate-50 text-slate-600 hover:border-slate-200'
+                                        ? 'bg-slate-900 border-slate-900 text-white shadow-xl translate-x-1'
+                                        : 'bg-white border-slate-50 text-slate-600 hover:border-slate-200'
                                         }`}
                                 >
                                     <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${selectedStore?._id === store._id ? 'bg-white/10' : 'bg-slate-50'}`}>
@@ -134,8 +134,8 @@ const FeatureFlagManager = () => {
                                                     setSelectedStore({ ...selectedStore, enabledFeatures: newFeatures });
                                                 }}
                                                 className={`flex items-center justify-between p-6 rounded-[2rem] border transition-all text-left ${isEnabled
-                                                        ? 'bg-slate-900 border-slate-900 text-white shadow-xl'
-                                                        : 'bg-slate-50 border-transparent text-slate-500 hover:border-slate-200'
+                                                    ? 'bg-slate-900 border-slate-900 text-white shadow-xl'
+                                                    : 'bg-slate-50 border-transparent text-slate-500 hover:border-slate-200'
                                                     }`}
                                             >
                                                 <div className="flex items-center gap-4">

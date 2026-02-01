@@ -22,7 +22,10 @@ const AuditLogSchema = new mongoose.Schema({
             'PRICE_UPDATED',
             'INVOICE_VOIDED',
             'STAFF_CREATED',
-            'STAFF_DELETED'
+            'STAFF_DELETED',
+            'SHIFT_OPENED',
+            'SHIFT_CLOSED',
+            'CASH_DISCREPANCY'
         ],
         required: true
     },

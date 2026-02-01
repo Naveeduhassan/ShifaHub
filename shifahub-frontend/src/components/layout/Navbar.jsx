@@ -146,9 +146,9 @@ const Navbar = ({ isAdmin, onMobileMenuOpen }) => {
                                         exit={{ opacity: 0, y: 10 }}
                                         className={`absolute top-full mt-2 w-56 bg-white rounded-2xl shadow-xl border border-slate-100 p-2 z-50 ${isRtl ? 'right-0' : 'left-0'}`}
                                     >
-                                        {group.items.map((item) => (
+                                        {group.items.map((item, itemIdx) => (
                                             <NavLink
-                                                key={item.path}
+                                                key={`${group.title}-${item.path}-${itemIdx}`}
                                                 to={item.path}
                                                 className={({ isActive }) => `
                                                     flex items-center gap-3 px-4 py-3 rounded-xl transition-all

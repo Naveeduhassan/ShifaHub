@@ -20,13 +20,16 @@ import {
     RotateCcw,
     ShieldAlert,
     Globe,
+    Zap,
     Menu,
     ChevronLeft,
     X,
     MessageSquareMore,
     Scale,
     BookOpen,
-    Database
+    Database,
+    TrendingUp,
+    Activity
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSubscription } from '../../hooks/useSubscription';
@@ -43,6 +46,9 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
 
     // Helper to check permission
     const hasPermission = (item) => {
+        // Check Global Toggle (e.g. Marketplace released or not)
+        if (item.globalFlag && store && store[item.globalFlag] === false) return false;
+
         // Owner/SuperAdmin sees everything
         if (userRole === 'owner' || userRole === 'superAdmin') {
             // But still filter by feature/extra if strictly defined
@@ -86,6 +92,7 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
             title: 'networkOperations',
             items: [
                 { path: '/admin/catalog', icon: Globe, label: 'globalCatalog' },
+                { path: '/admin/marketplace/manager', icon: Zap, label: 'marketplaceManager' },
                 { path: '/admin/features', icon: Settings, label: 'featureRegistry' },
                 { path: '/admin/custom-features', icon: MessageSquareMore, label: 'specialOrders' },
                 { path: '/admin/system', icon: Settings, label: 'systemVitality' },
@@ -99,12 +106,11 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
                 { path: '/admin/contacts', icon: MessageSquareMore, label: 'supportInbox' },
                 { path: '/admin/help', icon: BookOpen, label: 'helpCenter' },
                 { path: '/admin/security', icon: ShieldAlert, label: 'security' },
-                { path: '/admin/settings', icon: Settings, label: 'settings' },
             ]
         }
     ] : [
         {
-            title: 'inventoryGroup',
+            title: 'salesAndInventory',
             items: [
                 { path: '/dashboard/medicines', icon: Pill, label: 'medicines', permission: 'manage_medicines' },
                 { path: '/dashboard/sales', icon: ShoppingCart, label: 'sales', permission: 'manage_sales' },
@@ -112,7 +118,7 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
             ].filter(hasPermission)
         },
         {
-            title: 'accountsGroup',
+            title: 'accountsAndKhata',
             items: [
                 { path: '/dashboard/ledger/customer', icon: FileBarChart, label: 'customerLedger', permission: 'manage_customers' },
                 { path: '/dashboard/ledger/supplier', icon: FileBarChart, label: 'supplierLedger', permission: 'manage_suppliers' },
@@ -120,19 +126,18 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
             ].filter(hasPermission)
         },
         {
-            title: 'partnersGroup',
+            title: 'partnerRegistry',
             items: [
                 { path: '/dashboard/customers', icon: Users, label: 'customers', permission: 'manage_customers' },
                 { path: '/dashboard/suppliers', icon: Truck, label: 'suppliers', permission: 'manage_suppliers' },
             ].filter(hasPermission)
         },
         {
-            title: 'Management',
+            title: 'platformHub',
             items: [
                 { path: '/dashboard/reports', icon: BarChart3, label: 'reports', permission: 'view_reports', feature: 'advanced_analytics' },
-                { path: '/dashboard/audit', icon: ShieldAlert, label: 'auditLogs', roles: ['owner'], feature: 'audit_logs' },
-                { path: '/dashboard/staff', icon: Users, label: 'staff', permission: 'manage_staff' },
-                { path: '/dashboard/settings?tab=backups', icon: Database, label: 'managedBackups', extra: 'hasManagedBackups' },
+                { path: '/dashboard/reports/operational-intelligence?tab=audit', icon: ShieldAlert, label: 'auditLogs', roles: ['owner'], feature: 'audit_logs' },
+                { path: '/dashboard/staff', icon: Users, label: 'staffManagement', permission: 'manage_staff' },
                 { path: '/dashboard/subscription', icon: CreditCard, label: 'subscription', roles: ['owner'] },
                 { path: '/dashboard/legal', icon: Scale, label: 'legal' },
                 { path: '/dashboard/help', icon: BookOpen, label: 'helpCenter' },
@@ -294,9 +299,9 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
                             )}
 
                             <div className="space-y-1">
-                                {group.items.map((item) => (
+                                {group.items.map((item, itemIdx) => (
                                     <NavLink
-                                        key={item.path}
+                                        key={`${group.title}-${item.path}-${itemIdx}`}
                                         to={item.path}
                                         onClick={() => window.innerWidth < 1024 && setIsOpen(false)}
                                         className={({ isActive }) => `
@@ -325,24 +330,7 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
                     ))}
                 </nav>
 
-                {/* Footer */}
-                <div className="p-4 border-t border-slate-50">
-                    <NavLink to={isAdmin ? '/admin/profile' : '/dashboard/settings'} className="block">
-                        <div className={`bg-slate-50 rounded-2xl ${isExpanded ? 'p-4' : 'p-2 mt-2'} border border-slate-100 relative overflow-hidden group hover:border-shifa-blue/30 transition-all cursor-pointer`}>
-                            <div className={`flex items-center gap-3 ${isRtl ? 'flex-row-reverse text-right' : ''} ${!isExpanded ? 'justify-center' : ''}`}>
-                                <div className="w-10 h-10 rounded-xl bg-white border border-slate-100 flex items-center justify-center shadow-sm group-hover:bg-shifa-blue group-hover:text-white transition-all">
-                                    <Settings className="w-5 h-5" />
-                                </div>
-                                {isExpanded && (
-                                    <div className="flex-1 min-w-0">
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">{t('settings')}</p>
-                                        <p className="text-xs text-slate-800 font-bold truncate">{t('manageStore')}</p>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                    </NavLink>
-                </div>
+                <div className="p-4" />
             </motion.aside>
         </>
     );

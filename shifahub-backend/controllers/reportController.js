@@ -7,7 +7,7 @@ import mongoose from 'mongoose';
 // ✅ Get Inventory/Purchase Report
 export const getInventoryReport = async (req, res) => {
     const { startDate, endDate, groupBy, filter } = req.body;
-    const storeId = req.storeId;
+    const { storeId } = req.user;
 
     try {
         // If no startDate provided, we'll show all (be lenient)
@@ -119,7 +119,7 @@ export const getInventoryReport = async (req, res) => {
 // ✅ Get Daily Sales Report
 export const getDailySalesReport = async (req, res) => {
     const { date, startDate, endDate } = req.query;
-    const storeId = req.storeId;
+    const { storeId } = req.user;
 
     try {
         let start, end;
@@ -139,7 +139,7 @@ export const getDailySalesReport = async (req, res) => {
             paymentStatus: { $ne: 'Cancelled' }
         }).sort({ createdAt: -1 });
 
-        const totalSales = sales.reduce((sum, sale) => sum + (sale.total || 0), 0);
+        const totalSales = sales.reduce((sum, sale) => sum + ((sale.total || 0) - (sale.refundedAmount || 0)), 0);
         const totalDiscount = sales.reduce((sum, sale) => sum + (sale.discountAmount || 0), 0);
         const totalTax = sales.reduce((sum, sale) => sum + (sale.taxAmount || 0), 0);
         const totalTransactions = sales.length;
@@ -164,6 +164,20 @@ export const getDailySalesReport = async (req, res) => {
         const grossProfit = totalSales - totalCOGS;
         const netProfit = (totalSales - totalTax) - totalCOGS - totalExpenses;
 
+        // Daily Chart Data (Performance Pulse)
+        const dailyMap = {};
+        for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+            const dateStr = d.toISOString().split('T')[0];
+            dailyMap[dateStr] = { date: dateStr, sales: 0 };
+        }
+
+        sales.forEach(s => {
+            const d = new Date(s.createdAt).toISOString().split('T')[0];
+            if (dailyMap[d]) dailyMap[d].sales += (s.total || 0);
+        });
+
+        const chartData = Object.values(dailyMap).sort((a, b) => new Date(a.date) - new Date(b.date));
+
         res.json({
             period: { start, end },
             summary: {
@@ -176,6 +190,7 @@ export const getDailySalesReport = async (req, res) => {
                 totalTransactions,
                 totalDiscount
             },
+            chartData,
             sales
         });
     } catch (err) {
@@ -189,7 +204,7 @@ export const getDailySalesReport = async (req, res) => {
 // ✅ Get Profit & Loss Report
 export const getProfitLossReport = async (req, res) => {
     const { startDate, endDate } = req.query;
-    const storeId = req.storeId;
+    const { storeId } = req.user;
 
     try {
         const start = startDate ? new Date(startDate) : new Date(new Date().setDate(new Date().getDate() - 30));
@@ -209,7 +224,15 @@ export const getProfitLossReport = async (req, res) => {
                 $group: {
                     _id: null,
                     totalRevenue: { $sum: '$total' },
-                    totalCOGS: { $sum: '$totalCOGS' }, // Assuming totalCOGS is stored in Sale
+                    totalCOGS: {
+                        $sum: {
+                            $reduce: {
+                                input: '$items',
+                                initialValue: 0,
+                                in: { $add: ['$$value', { $multiply: [{ $ifNull: ['$$this.purchasePrice', 0] }, '$$this.quantity'] }] }
+                            }
+                        }
+                    },
                     totalRefunds: { $sum: '$refundedAmount' },
                     totalDiscounts: { $sum: '$discountAmount' }
                 }
@@ -238,23 +261,7 @@ export const getProfitLossReport = async (req, res) => {
 
         // 3. Net Profit Calculation
         const netSales = totalRevenue - totalRefunds;
-
-        // If totalCOGS is not saved in Sale, we need to calculate it from items
-        // Since we are inside aggregate, let's assume it might be missing and fallback
-        let effectiveCOGS = totalCOGS;
-        if (totalCOGS === 0 && totalRevenue > 0) {
-            // Fallback calculation if totalCOGS was not pre-calculated on record
-            const salesWithItems = await Sale.find({
-                storeId,
-                createdAt: { $gte: start, $lte: end },
-                paymentStatus: { $ne: 'Cancelled' }
-            });
-            effectiveCOGS = salesWithItems.reduce((sum, sale) => {
-                return sum + sale.items.reduce((itemSum, item) => itemSum + ((item.purchasePrice || 0) * item.quantity), 0);
-            }, 0);
-        }
-
-        const grossProfit = netSales - effectiveCOGS;
+        const grossProfit = netSales - totalCOGS;
         const netProfit = grossProfit - totalExpenses;
         const profitMargin = netSales > 0 ? (netProfit / netSales) * 100 : 0;
 
@@ -262,9 +269,9 @@ export const getProfitLossReport = async (req, res) => {
             period: { start, end },
             summary: {
                 totalRevenue,
-                totalCost: effectiveCOGS + totalExpenses,
+                totalCost: totalCOGS + totalExpenses,
                 totalExpenses,
-                totalCOGS: effectiveCOGS,
+                totalCOGS: totalCOGS,
                 totalRefunds,
                 netSales,
                 grossProfit,
@@ -281,7 +288,7 @@ export const getProfitLossReport = async (req, res) => {
 
 // ✅ Get Expiry Loss Report
 export const getExpiryLossReport = async (req, res) => {
-    const storeId = req.storeId;
+    const { storeId } = req.user;
     const { days = 30, startDate, endDate } = req.query;
 
     try {
@@ -384,6 +391,60 @@ export const getTopSellingProducts = async (req, res) => {
     } catch (err) {
         console.error('Top Selling Error:', err);
         res.status(500).json({ msg: 'Server error fetching top selling products' });
+    }
+};
+
+// ✅ Advanced Sales Report (Company-wise, Medicine-wise)
+export const getAdvancedSalesReport = async (req, res) => {
+    const { startDate, endDate, groupBy } = req.query; // groupBy: 'medicine', 'manufacturer'
+    const { storeId } = req.user;
+
+    try {
+        const start = startDate ? new Date(startDate) : new Date(new Date().setDate(new Date().getDate() - 30));
+        const end = endDate ? new Date(endDate) : new Date();
+        end.setHours(23, 59, 59, 999);
+
+        const pipeline = [
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    createdAt: { $gte: start, $lte: end },
+                    paymentStatus: { $ne: 'Cancelled' }
+                }
+            },
+            { $unwind: '$items' },
+            // Join with medicines to get manufacturer
+            {
+                $lookup: {
+                    from: 'medicines',
+                    localField: 'items.medicineId',
+                    foreignField: '_id',
+                    as: 'medDetail'
+                }
+            },
+            {
+                $addFields: {
+                    'items.manufacturer': { $arrayElemAt: ['$medDetail.manufacturer', 0] }
+                }
+            },
+            {
+                $group: {
+                    _id: groupBy === 'manufacturer' ? '$items.manufacturer' : '$items.medicineId',
+                    name: { $first: groupBy === 'manufacturer' ? '$items.manufacturer' : '$items.name' },
+                    totalQuantity: { $sum: '$items.quantity' },
+                    totalRevenue: { $sum: '$items.total' },
+                    totalProfit: { $sum: { $subtract: ['$items.total', { $multiply: ['$items.purchasePrice', '$items.quantity'] }] } }
+                }
+            },
+            { $addFields: { name: { $ifNull: ['$name', 'Unknown'] } } },
+            { $sort: { totalRevenue: -1 } }
+        ];
+
+        const report = await Sale.aggregate(pipeline);
+        res.json({ report, meta: { start, end, groupBy } });
+    } catch (err) {
+        console.error('Advanced Sales Report Error:', err);
+        res.status(500).json({ msg: 'Server error fetching advanced sales report' });
     }
 };
 

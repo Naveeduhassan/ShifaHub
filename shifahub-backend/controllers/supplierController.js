@@ -420,3 +420,175 @@ export const getSupplierHistory = async (req, res) => {
         res.status(500).json({ msg: 'Server error' });
     }
 };
+
+// ✅ Return Stock to Supplier (Decreases Debt)
+export const returnStockToSupplier = async (req, res) => {
+    const { supplierId, items, reason, date } = req.body;
+    const storeId = req.storeId;
+    const userId = req.user.id; // Corrected: user.id from req.user (middleware populates this)
+
+    if (!items || items.length === 0) {
+        return res.status(400).json({ msg: 'No items to return' });
+    }
+
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    try {
+        const supplier = await Supplier.findOne({ _id: supplierId, storeId }).session(session);
+        if (!supplier) throw new Error('Supplier not found');
+
+        let totalReturnValue = 0;
+        const processedItems = [];
+
+        for (const item of items) {
+            const medicine = await Medicine.findOne({ _id: item.medicineId, storeId }).session(session);
+            if (!medicine) throw new Error(`Medicine not found: ${item.name}`);
+
+            const batch = medicine.batches.find(b => b.batchNumber === item.batchNumber);
+            if (!batch) throw new Error(`Batch ${item.batchNumber} not found for ${medicine.name}`);
+
+            if (batch.quantity < item.quantity) {
+                throw new Error(`Insufficient stock in batch ${item.batchNumber} for ${medicine.name}`);
+            }
+
+            // Deduct Stock
+            batch.quantity -= item.quantity;
+            medicine.totalStock -= item.quantity;
+
+            // Calculate Value (at Purchase Price)
+            const itemValue = batch.purchasePrice * item.quantity;
+            totalReturnValue += itemValue;
+
+            await medicine.save({ session });
+
+            processedItems.push({
+                name: medicine.name,
+                batchNumber: item.batchNumber,
+                quantity: item.quantity,
+                value: itemValue
+            });
+        }
+
+        // 1. Update Supplier Balance (It decreases because we owe them less)
+        // Ledger Balance Change = -totalReturnValue (Credit adjustment)
+        const balanceChange = -totalReturnValue;
+
+        // 2. Create Ledger Entry
+        const ledgerEntry = new SupplierLedger({
+            storeId,
+            supplierId,
+            type: 'Return', // Or 'Refund'
+            description: `Stock Return: ${reason || 'Expired/Damaged'}`,
+            totalAmount: -totalReturnValue, // Negative amount to indicate reduction
+            paidAmount: 0,
+            balance: balanceChange,
+            runningBalance: (supplier.outstandingBalance || 0) + balanceChange,
+            createdBy: userId,
+            date: date || new Date()
+        });
+        await ledgerEntry.save({ session });
+
+        // 3. Update Supplier Record
+        supplier.outstandingBalance = (supplier.outstandingBalance || 0) + balanceChange;
+        await supplier.save({ session });
+
+        await session.commitTransaction();
+
+        res.json({
+            msg: 'Stock returned and supplier debt reduced',
+            ledgerEntry,
+            totalReturnValue
+        });
+
+    } catch (err) {
+        await session.abortTransaction();
+        console.error('Supplier Return Error:', err.message);
+        res.status(400).json({ msg: err.message });
+    } finally {
+        session.endSession();
+    }
+};
+
+// ✅ Auto PO Builder (30-Day Velocity)
+export const getAutoReorderSuggestions = async (req, res) => {
+    const storeId = req.storeId;
+    const { supplierId } = req.query; // Optional: Filter by specific supplier
+
+    try {
+        const today = new Date();
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(today.getDate() - 30);
+
+        // 1. Calculate Velocity (Total Sales in last 30 days)
+        const salesStats = await mongoose.model('Sale').aggregate([
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    createdAt: { $gte: thirtyDaysAgo }
+                }
+            },
+            { $unwind: '$items' },
+            {
+                $group: {
+                    _id: '$items.medicineId',
+                    totalSold: { $sum: '$items.quantity' }, // Base units (tablets)
+                    name: { $first: '$items.name' }
+                }
+            }
+        ]);
+
+        const suggestions = [];
+
+        // 2. Compare with Current Stock
+        for (const stat of salesStats) {
+            const medicine = await Medicine.findOne({
+                _id: stat._id,
+                storeId,
+                deleted: { $ne: true },
+                ...(supplierId ? {
+                    $or: [
+                        { supplierId: new mongoose.Types.ObjectId(supplierId) },
+                        // Optional: match supplier name string too if needed
+                    ]
+                } : {})
+            });
+
+            if (!medicine) continue;
+
+            const currentStock = medicine.totalStock || 0;
+            const velocity30 = stat.totalSold;
+
+            // "Days Cover" = Current Stock / Daily Velocity
+            const dailyVelocity = velocity30 / 30;
+            const daysCover = dailyVelocity > 0 ? (currentStock / dailyVelocity) : 999;
+
+            // Suggest Reorder if Days Cover < 15 (or configurable buffer)
+            if (daysCover < 15) {
+                const suggestedQty = Math.ceil(velocity30 - currentStock); // Aim to cover next 30 days
+                if (suggestedQty > 0) {
+                    suggestions.push({
+                        medicineId: medicine._id,
+                        name: medicine.name,
+                        currentStock,
+                        velocity30Days: velocity30,
+                        daysCover: Math.round(daysCover),
+                        suggestedReorder: suggestedQty,
+                        supplierName: medicine.supplierName || 'Unknown'
+                    });
+                }
+            }
+        }
+
+        // Add critically low stock items even if no sales (e.g., new items or just OOS)
+        // Logic: specific query for low stock not in suggestions?
+        // For now, velocity-based is safer for "Smart" PO. 
+        // Simple low stock is handled by "Low Stock" alert.
+        // This is strictly "Velocity-based Replenishment".
+
+        res.json({ suggestions });
+    } catch (err) {
+        console.error('Auto PO Builder Error:', err.message);
+        res.status(500).json({ msg: 'Server error generating PO suggestions' });
+    }
+};

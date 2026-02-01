@@ -16,10 +16,11 @@ import {
 import auth from '../middleware/auth.js';
 import checkPermission from '../middleware/checkPermission.js';
 import tenant from '../middleware/tenant.js';
+import { maintenanceCheck } from '../middleware/maintenance.js';
 
 const router = Router();
 
-router.use(auth, tenant);
+router.use(auth, tenant, maintenanceCheck);
 
 // Medicine Routes
 router.post('/', validateMedicine, checkPermission('manage_medicines'), addMedicine);

@@ -11,6 +11,11 @@ const ReturnItemSchema = new mongoose.Schema({
     quantity: { type: Number, required: true },
     unitPrice: { type: Number, required: true },
     subtotal: { type: Number, required: true },
+    taxRate: { type: Number, default: 0 },
+    taxAmount: { type: Number, default: 0 },
+    gstAmount: { type: Number, default: 0 },
+    advanceTaxAmount: { type: Number, default: 0 },
+    saleTaxAmount: { type: Number, default: 0 },
     expiryDate: { type: Date }, // Added for Pro Receipt
     condition: {
         type: String,
@@ -51,6 +56,10 @@ const ReturnSchema = new mongoose.Schema({
     items: [ReturnItemSchema],
 
     totalRefundAmount: { type: Number, required: true },
+    totalTaxRefunded: { type: Number, default: 0 },
+    totalGstRefunded: { type: Number, default: 0 },
+    totalAdvanceTaxRefunded: { type: Number, default: 0 },
+    totalSaleTaxRefunded: { type: Number, default: 0 },
     calculatedRefundAmount: { type: Number },
     isManualRefund: { type: Boolean, default: false },
     refundMethod: {

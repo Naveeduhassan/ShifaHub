@@ -4,31 +4,49 @@ import Sale from '../models/Sale.js';
 import Medicine from '../models/Medicine.js';
 import Expense from '../models/Expense.js'; // Import Expense
 import GlobalAnnouncement from '../models/GlobalAnnouncement.js';
+import CustomFeatureRequest from '../models/CustomFeatureRequest.js';
+import Notification from '../models/Notification.js';
+import User from '../models/User.js';
+import MarketplaceAddon from '../models/MarketplaceAddon.js';
+import GlobalSettings from '../models/GlobalSettings.js';
 import mongoose from 'mongoose';
+import { createNotification } from '../services/notificationService.js';
 
 // ✅ Get Store Dashboard Stats (Owner Only)
 export const getStoreStats = async (req, res) => {
     const storeId = req.storeId;
 
     try {
+        const dashboardSettings = await GlobalSettings.findOne();
         const today = new Date();
         today.setHours(0, 0, 0, 0);
 
-        // 1. Total Sales Today
-        const dailySales = await Sale.aggregate([
-            { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: today } } },
+        // 1. Daily Stats (Today)
+        const dailyStats = await Sale.aggregate([
+            { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: today }, paymentStatus: { $ne: 'Cancelled' } } },
             {
                 $group: {
                     _id: null,
                     total: { $sum: '$total' },
                     count: { $sum: 1 },
-                    tax: { $sum: '$taxAmount' }
+                    tax: { $sum: '$taxAmount' },
+                    cogs: {
+                        $sum: {
+                            $reduce: {
+                                input: '$items',
+                                initialValue: 0,
+                                in: { $add: ['$$value', { $multiply: [{ $ifNull: ['$$this.purchasePrice', 0] }, '$$this.quantity'] }] }
+                            }
+                        }
+                    }
                 }
             }
         ]);
 
-        const todayRevenue = dailySales.length > 0 ? dailySales[0].total : 0;
-        const todayTax = dailySales.length > 0 ? dailySales[0].tax : 0;
+        const todayRevenue = dailyStats[0]?.total || 0;
+        const todayCount = dailyStats[0]?.count || 0;
+        const todayTax = dailyStats[0]?.tax || 0;
+        const todayCOGS = dailyStats[0]?.cogs || 0;
 
         // Today's Expenses
         const todayExp = await Expense.aggregate([
@@ -40,40 +58,36 @@ export const getStoreStats = async (req, res) => {
             },
             { $group: { _id: null, total: { $sum: '$amount' } } }
         ]);
-        const todayExpenses = todayExp.length > 0 ? todayExp[0].total : 0;
+        const todayExpenses = todayExp[0]?.total || 0;
 
-        // 2. Monthly Sales & Revenue
+        // 2. Monthly Stats
         const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-        const monthlySales = await Sale.aggregate([
-            { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: startOfMonth } } },
+        const monthlyStats = await Sale.aggregate([
+            { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: startOfMonth }, paymentStatus: { $ne: 'Cancelled' } } },
             {
                 $group: {
                     _id: null,
                     total: { $sum: '$total' },
-                    totalTax: { $sum: '$taxAmount' }
+                    tax: { $sum: '$taxAmount' },
+                    cogs: {
+                        $sum: {
+                            $reduce: {
+                                input: '$items',
+                                initialValue: 0,
+                                in: { $add: ['$$value', { $multiply: [{ $ifNull: ['$$this.purchasePrice', 0] }, '$$this.quantity'] }] }
+                            }
+                        }
+                    }
                 }
             }
         ]);
 
-        const monthlyRevenue = monthlySales.length > 0 ? monthlySales[0].total : 0;
-        const monthlyTax = monthlySales.length > 0 ? monthlySales[0].totalTax : 0;
+        const monthlyRevenue = monthlyStats[0]?.total || 0;
+        const monthlyTax = monthlyStats[0]?.tax || 0;
+        const monthlyCOGS = monthlyStats[0]?.cogs || 0;
 
-        // Calculate COGS and Net Profit components
-        const monthlySalesData = await Sale.find({
-            storeId: new mongoose.Types.ObjectId(storeId),
-            createdAt: { $gte: startOfMonth }
-        });
-
-        // Calculate COGS (Cost of Goods Sold)
-        let totalCOGS = 0;
-        monthlySalesData.forEach(sale => {
-            sale.items.forEach(item => {
-                totalCOGS += (item.purchasePrice || 0) * item.quantity;
-            });
-        });
-
-        // Calculate Monthly Expenses
-        const expenses = await Expense.aggregate([
+        // Monthly Expenses
+        const monthlyExp = await Expense.aggregate([
             {
                 $match: {
                     storeId: new mongoose.Types.ObjectId(storeId),
@@ -82,23 +96,21 @@ export const getStoreStats = async (req, res) => {
             },
             { $group: { _id: null, total: { $sum: '$amount' } } }
         ]);
-        const monthlyExpenses = expenses.length > 0 ? expenses[0].total : 0;
+        const monthlyExpenses = monthlyExp[0]?.total || 0;
 
-        // Gross Profit = Total Revenue - COGS
-        const grossProfit = monthlyRevenue - totalCOGS;
-        // Net Profit = (Total Revenue - Tax Collected) - COGS - Monthly Expenses
-        const netProfit = (monthlyRevenue - monthlyTax) - totalCOGS - monthlyExpenses;
+        // Final Calculations (Consistent with Reports Engine)
+        const netSales = monthlyRevenue; // total is already net of discounts in Sale schema
+        const grossProfit = netSales - monthlyCOGS;
+        const netProfit = (netSales - monthlyTax) - monthlyCOGS - monthlyExpenses;
 
-        // 3. Low Stock Count
+        // 3. Inventory Stats
         const lowStockCount = await Medicine.countDocuments({
             storeId,
             deleted: { $ne: true },
             $expr: { $lt: ["$totalStock", "$minStock"] }
         });
 
-        // 4. Expiring Soon Count (within alertDays)
         const store = await Store.findById(storeId);
-        // 4. Inventory Alerts (Low Stock & Expiry)
         const expiryDays = store.inventorySettings?.expiryAlertDays || store.alertDays || 30;
         const alertThreshold = new Date(today.getTime() + expiryDays * 24 * 60 * 60 * 1000);
         const expiringCount = await Medicine.countDocuments({
@@ -107,7 +119,7 @@ export const getStoreStats = async (req, res) => {
             'batches.expiry': { $gte: today, $lte: alertThreshold }
         });
 
-        // 5. Subscription Expiry Warning
+        // 4. Subscription & System Alerts
         let subscriptionAlert = null;
         if (store.subscriptionExpiryDate) {
             const expiryDate = new Date(store.subscriptionExpiryDate);
@@ -130,7 +142,41 @@ export const getStoreStats = async (req, res) => {
             }
         }
 
-        // 6. Global Announcements (Broadcasts)
+        // 5. Dynamic Smart Insights Engine (The "Pro" Logic)
+        const insights = [];
+
+        // Asset Health Insight
+        if (lowStockCount > 5) {
+            insights.push({
+                type: 'inventory',
+                title: 'Stock Optimization',
+                message: `${lowStockCount} items are below critical buffer. Consider reordering to prevent stockouts.`,
+                priority: 'high'
+            });
+        }
+
+        // Revenue Insight
+        const revenueTarget = 50000; // Generic baseline or could be dynamic
+        if (monthlyRevenue > revenueTarget) {
+            insights.push({
+                type: 'growth',
+                title: 'Strong Performance',
+                message: `Monthly revenue is ${((monthlyRevenue / revenueTarget) * 100 - 100).toFixed(0)}% above baseline. Keep momentum!`,
+                priority: 'medium'
+            });
+        }
+
+        // Expense Warning
+        if (monthlyExpenses > (monthlyRevenue * 0.3)) {
+            insights.push({
+                type: 'finance',
+                title: 'High Burn Rate',
+                message: `Expenses exceed 30% of revenue. Audit utility and staff costs to preserve net margin.`,
+                priority: 'high'
+            });
+        }
+
+        // 5. Global Announcements
         const announcements = await GlobalAnnouncement.find({
             isActive: true,
             $or: [
@@ -142,7 +188,7 @@ export const getStoreStats = async (req, res) => {
         res.json({
             todaySales: todayRevenue,
             todayExpenses,
-            todayCount: dailySales.length > 0 ? dailySales[0].count : 0,
+            todayCount: todayCount,
             monthlySales: monthlyRevenue,
             monthlyExpenses,
             grossProfit,
@@ -151,7 +197,9 @@ export const getStoreStats = async (req, res) => {
             expiringCount,
             alertDays: store.alertDays,
             subscriptionAlert,
-            broadcasts: announcements, // Add announcements here
+            insights, // Dynamically generated
+            broadcasts: announcements,
+            systemAlert: dashboardSettings?.systemAlert,
             advancedSettings: store.advancedSettings,
             branding: store.brandingColors,
             name: store.name
@@ -217,11 +265,130 @@ export const updateStoreSettings = async (req, res) => {
     }
 };
 
+// ✅ Trigger Daily Summary (Manual/Auto)
+export const triggerDailySummary = async (req, res) => {
+    const storeId = req.storeId;
+    try {
+        const store = await Store.findById(storeId);
+        if (!store?.notificationSettings?.dailySummary) {
+            return res.status(400).json({ msg: 'Daily summary is disabled in settings' });
+        }
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        // Fetch sales for today
+        const sales = await Sale.aggregate([
+            { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: today }, paymentStatus: { $ne: 'Cancelled' } } },
+            { $group: { _id: null, total: { $sum: '$total' }, count: { $sum: 1 } } }
+        ]);
+
+        const totalRevenue = sales[0]?.total || 0;
+        const totalSales = sales[0]?.count || 0;
+
+        // Fetch expenses for today
+        const expenses = await Expense.aggregate([
+            { $match: { storeId: new mongoose.Types.ObjectId(storeId), date: { $gte: today } } },
+            { $group: { _id: null, total: { $sum: '$amount' } } }
+        ]);
+        const totalExpenses = expenses[0]?.total || 0;
+
+        const summaryData = {
+            date: today.toLocaleDateString(),
+            totalRevenue,
+            totalSales,
+            totalExpenses,
+            netPerformance: totalRevenue - totalExpenses
+        };
+
+        // Create notification (which will send email if settings.emailAlerts is true)
+        await createNotification({
+            storeId,
+            recipientId: store.ownerId,
+            type: 'system',
+            title: 'Daily Business Summary',
+            message: `Summary for ${summaryData.date}: Revenue PKR ${totalRevenue.toLocaleString()}, Sales: ${totalSales}, Expenses: PKR ${totalExpenses.toLocaleString()}. Net: PKR ${summaryData.netPerformance.toLocaleString()}`,
+            severity: 'info',
+            forceEmail: true // Force email for summary even if global email alerts are off (since it's a specific summary request)
+        });
+
+        res.json({ msg: 'Daily summary sent successfully', summary: summaryData });
+    } catch (err) {
+        console.error('Daily Summary Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
 // ✅ Get My Store Details
 export const getMyStore = async (req, res) => {
     try {
-        const store = await Store.findById(req.storeId);
-        res.json(store);
+        const store = await Store.findById(req.storeId).lean();
+        const storeSettings = await GlobalSettings.findOne().lean();
+
+        res.json({
+            ...store,
+            systemAlert: storeSettings?.systemAlert,
+            marketplaceEnabled: storeSettings?.marketplaceEnabled ?? true
+        });
+    } catch (err) {
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ Create Custom Feature Request
+export const createCustomRequest = async (req, res) => {
+    try {
+        const { title, description, priority } = req.body;
+        const newRequest = new CustomFeatureRequest({
+            storeId: req.storeId,
+            title,
+            description,
+            priority
+        });
+        await newRequest.save();
+
+        // Notify Super Admins
+        const admins = await User.find({ role: 'superAdmin' });
+        for (const admin of admins) {
+            await Notification.create({
+                recipientId: admin._id,
+                role: 'superAdmin',
+                type: 'system',
+                title: 'New Feature Request',
+                message: `Store "${newRequest.storeId}" has requested: ${title}`,
+                actionUrl: '/admin/custom-features',
+                severity: priority === 'high' || priority === 'urgent' ? 'warning' : 'info'
+            });
+        }
+
+        res.status(201).json(newRequest);
+    } catch (err) {
+        console.error('Create custom request error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ Get My Custom Requests
+export const getMyCustomRequests = async (req, res) => {
+    try {
+        const requests = await CustomFeatureRequest.find({ storeId: req.storeId }).sort({ createdAt: -1 });
+        res.json(requests);
+    } catch (err) {
+        console.error('Get my custom requests error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ Get Available Marketplace Add-ons
+export const getAvailableAddons = async (req, res) => {
+    try {
+        const addonSettings = await GlobalSettings.findOne().lean();
+        if (addonSettings && addonSettings.marketplaceEnabled === false) {
+            return res.json([]); // Return empty list if disabled
+        }
+
+        const addons = await MarketplaceAddon.find({ isActive: true }).sort({ createdAt: 1 });
+        res.json(addons);
     } catch (err) {
         res.status(500).json({ msg: 'Server error' });
     }

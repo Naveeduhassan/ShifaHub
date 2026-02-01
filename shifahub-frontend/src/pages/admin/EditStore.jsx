@@ -14,9 +14,18 @@ import {
     Building2,
     Settings,
     CheckCircle,
-    AlertTriangle
+    AlertTriangle,
+    PlusCircle,
+    ArrowRight,
+    ScanLine,
+    Cloud,
+    Server,
+    Hammer,
+    Zap,
+    Monitor
 } from 'lucide-react';
 import { motion } from 'framer-motion';
+const ICONS = { ScanLine, Cloud, Server, Hammer, Zap, Shield, Monitor };
 import api from '../../utils/axios';
 import toast from 'react-hot-toast';
 
@@ -27,14 +36,16 @@ const EditStore = () => {
         name: '',
         address: '',
         phone: '',
-        phone: '',
         isActive: true,
         language: 'en',
-        optionalExtras: {
-            hasScannerSupport: false,
-            hasCustomDev: false,
-            hasManagedBackups: false,
-            hasHosting: false
+        optionalExtras: {}
+    });
+
+    const { data: addons } = useQuery({
+        queryKey: ['marketplace-addons'],
+        queryFn: async () => {
+            const res = await api.get('/super-admin/marketplace/addons');
+            return res.data;
         }
     });
 
@@ -48,12 +59,7 @@ const EditStore = () => {
                 phone: res.data.phone,
                 isActive: res.data.isActive,
                 language: res.data.language || 'en',
-                optionalExtras: res.data.optionalExtras || {
-                    hasScannerSupport: false,
-                    hasCustomDev: false,
-                    hasManagedBackups: false,
-                    hasHosting: false
-                }
+                optionalExtras: res.data.optionalExtras || {}
             });
             return res.data;
         }
@@ -237,12 +243,7 @@ const EditStore = () => {
                             <h4 className="font-black text-slate-900">Optional Extras</h4>
                         </div>
                         <div className="space-y-4">
-                            {[
-                                { key: 'hasScannerSupport', label: 'Barcode Scanner Support', price: '25k' },
-                                { key: 'hasCustomDev', label: 'Custom Development', price: '10k+' },
-                                { key: 'hasManagedBackups', label: 'Managed Cloud Backups', price: '12k' },
-                                { key: 'hasHosting', label: 'Hosting & Domain', price: '15k' }
-                            ].map((item) => (
+                            {addons?.map((item) => (
                                 <label key={item.key} className="flex items-center justify-between p-4 bg-slate-50 border border-slate-100 rounded-2xl cursor-pointer hover:border-shifa-blue transition-all group">
                                     <div className="flex items-center gap-3">
                                         <input
@@ -252,11 +253,17 @@ const EditStore = () => {
                                             onChange={handleChange}
                                             className="w-5 h-5 rounded-lg border-2 border-slate-300 text-shifa-blue focus:ring-0 cursor-pointer"
                                         />
-                                        <span className="text-sm font-bold text-slate-700 group-hover:text-slate-900">{item.label}</span>
+                                        <div className="flex flex-col">
+                                            <span className="text-sm font-bold text-slate-700 group-hover:text-slate-900">{item.title}</span>
+                                            <span className="text-[9px] font-medium text-slate-400">{item.key}</span>
+                                        </div>
                                     </div>
                                     <span className="text-[10px] font-black bg-white px-2 py-1 rounded-lg border border-slate-200 text-slate-400 uppercase">{item.price}</span>
                                 </label>
                             ))}
+                            {(!addons || addons.length === 0) && (
+                                <p className="text-center py-4 text-xs font-bold text-slate-400">No dynamic add-ons found in registry.</p>
+                            )}
                         </div>
                     </div>
 

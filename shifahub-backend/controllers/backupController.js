@@ -1,7 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import zlib from 'zlib';
-import crypto from 'crypto';
 import Medicine from '../models/Medicine.js';
 import Sale from '../models/Sale.js';
 import Customer from '../models/Customer.js';
@@ -14,6 +13,7 @@ import Purchase from '../models/Purchase.js';
 import Return from '../models/Return.js';
 import Notification from '../models/Notification.js';
 import { logAudit } from '../services/auditService.js';
+import { backupStoreData } from '../services/backupService.js';
 
 const BACKUP_DIR = path.join(path.resolve(), 'backups');
 
@@ -46,6 +46,39 @@ export const listBackups = async (req, res) => {
     }
 };
 
+// ✅ Create Manual Backup
+export const createManualBackup = async (req, res) => {
+    try {
+        const result = await backupStoreData(req.storeId, req.user.id, 'MANUAL');
+        if (result.success) {
+            res.json({ msg: 'Manual backup created successfully', fileName: result.fileName });
+        } else {
+            res.status(500).json({ msg: 'Backup creation failed', error: result.error });
+        }
+    } catch (err) {
+        console.error('Manual Backup Error:', err.message);
+        res.status(500).json({ msg: 'Server error during backup' });
+    }
+};
+
+// ✅ Download Backup File
+export const downloadBackup = async (req, res) => {
+    const { fileName } = req.params;
+    const storeId = req.storeId;
+    const filePath = path.join(BACKUP_DIR, storeId.toString(), fileName);
+
+    if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ msg: 'Backup file not found' });
+    }
+
+    try {
+        res.download(filePath, fileName);
+    } catch (err) {
+        console.error('Download Backup Error:', err.message);
+        res.status(500).json({ msg: 'Failed to download backup' });
+    }
+};
+
 // ✅ Restore Data from Backup (DANGER ZONE)
 export const restoreBackup = async (req, res) => {
     const { fileName } = req.body;
@@ -64,18 +97,14 @@ export const restoreBackup = async (req, res) => {
 
         // 2. Integrity Check
         const { metadata, data } = payload;
-        const currentDataString = JSON.stringify({ metadata: { ...metadata, hash: undefined }, data });
-        // Note: For version 2.0 we stored the hash inside metadata. 
-        // We'll just trust the Gzip integrity for now or do a proper hash if needed.
-        // For simplicity in this "pro" demo, we check if the storeId matches.
+
         if (metadata.storeId.toString() !== storeId.toString()) {
-            return res.status(403).json({ msg: 'Unauthorized backup source' });
+            return res.status(403).json({ msg: 'Unauthorized backup source. This backup belongs to another store.' });
         }
 
         console.log(`⚠️ RESTORE STARTED: Store ${storeId} using ${fileName}`);
 
         // 3. Clear Current Data (Atomic-like within collections)
-        // We use deleteMany for the storeId
         const filter = { storeId };
 
         await Promise.all([

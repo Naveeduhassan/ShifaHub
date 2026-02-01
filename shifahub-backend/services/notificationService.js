@@ -16,7 +16,17 @@ export const createNotification = async (opts = {}) => {
         const settings = store.notificationSettings;
         if (opts.type === 'low-stock' && !settings.lowStockAlerts) return null;
         if (opts.type === 'expiry' && !settings.expiryAlerts) return null;
-        // More granular checks can be added here
+
+        // Block email if disabled in settings (unless forced)
+        if (opts.sendEmail !== false && !settings.emailAlerts && !opts.forceEmail) {
+          opts.sendEmail = false;
+        }
+
+        // Placeholder for WhatsApp Alert logic
+        if (settings.whatsappAlerts) {
+          // TODO: Integrate WhatsApp API
+          console.log("WhatsApp alert triggered but not implemented yet:", opts.message);
+        }
       }
     }
 

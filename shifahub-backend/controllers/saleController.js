@@ -9,6 +9,7 @@ import CustomerLedger from '../models/CustomerLedger.js';
 import { logAudit } from '../services/auditService.js';
 import mongoose from 'mongoose';
 import PDFDocument from 'pdfkit';
+import path from 'path';
 import Store from '../models/Store.js';
 
 // ✅ Create Sale (FIFO Batch Management)
@@ -23,7 +24,11 @@ export const createSale = async (req, res) => {
         if (!items?.length) throw new Error('Items required');
         if (paidAmount === undefined || paidAmount < 0) throw new Error('Valid paid amount required');
 
+
         let subtotal = 0;
+        let totalGstAmount = 0;
+        let totalAdvanceTaxAmount = 0;
+        let totalSaleTaxAmount = 0;
         const finalSaleItems = [];
 
         // Process each requested item
@@ -74,11 +79,31 @@ export const createSale = async (req, res) => {
                 // So Base Price = batch.salePrice / totalBaseFactor.
 
                 const baseUnitPrice = batch.salePrice / (totalBaseFactor || 1);
-                const basePurchasePrice = batch.purchasePrice / (totalBaseFactor || 1);
 
-                const lineTotal = take * baseUnitPrice;
+                // ✅ Profit Calculation Method Support
+                // Default: FIFO/FEFO uses batch purchase price. Average uses medicine global average.
+                let basePurchasePrice = batch.purchasePrice / (totalBaseFactor || 1);
+                if (store?.financialSettings?.profitCalculationMethod === 'Average' && medicine.averagePurchasePrice > 0) {
+                    basePurchasePrice = medicine.averagePurchasePrice;
+                }
 
-                subtotal += lineTotal;
+                const lineGrossTotal = take * baseUnitPrice;
+
+                // ✅ Individual Tax Calculations (Effective at time of sale)
+                const gstRate = batch.gst || medicine.gst || 0;
+                const advanceTaxRate = batch.advanceTax || medicine.advanceTax || 0;
+                const saleTaxRate = batch.saleTax || medicine.saleTax || 0;
+
+                const gstAmt = (lineGrossTotal * gstRate) / 100;
+                const advTaxAmt = (lineGrossTotal * advanceTaxRate) / 100;
+                const sTaxAmt = (lineGrossTotal * saleTaxRate) / 100;
+
+                const lineTaxTotal = gstAmt + advTaxAmt + sTaxAmt;
+
+                subtotal += lineGrossTotal;
+                totalGstAmount += gstAmt;
+                totalAdvanceTaxAmount += advTaxAmt;
+                totalSaleTaxAmount += sTaxAmt;
 
                 finalSaleItems.push({
                     medicineId: medicine._id,
@@ -89,7 +114,15 @@ export const createSale = async (req, res) => {
                     quantity: take, // Storing Base Quantity (Tablets)
                     unit: 'tablet', // Normalized to tablet for record keeping
                     originalUnit: unit, // Track what they asked for
-                    total: lineTotal,
+                    taxRate: (gstRate + advanceTaxRate + saleTaxRate), // Aggregate Rate
+                    taxAmount: lineTaxTotal, // Aggregate Amount
+                    gstRate,
+                    advanceTaxRate,
+                    saleTaxRate,
+                    gstAmount: gstAmt,
+                    advanceTaxAmount: advTaxAmt,
+                    saleTaxAmount: sTaxAmt,
+                    total: lineGrossTotal, // This is gross. Grand total calculated later.
                     expiry: batch.expiry
                 });
             }
@@ -106,7 +139,7 @@ export const createSale = async (req, res) => {
             await medicine.save();
 
             // Low Stock Checks
-            if (medicine.totalStock <= medicine.minStock) {
+            if (medicine.totalStock <= medicine.minStock && store?.notificationSettings?.lowStockAlerts !== false) {
                 try {
                     await createNotification({
                         storeId,
@@ -129,8 +162,26 @@ export const createSale = async (req, res) => {
             discount = parseFloat(discountAmount) || 0;
         }
 
-        const total = Math.max(0, subtotal - discount);
+        const totalTax = totalGstAmount + totalAdvanceTaxAmount + totalSaleTaxAmount;
+        const total = Math.max(0, subtotal + totalTax - discount);
         const changeDue = Math.max(0, paidAmount - total);
+
+        // ✅ Pro Feature: Credit Limit Check (LimitExceededError)
+        if (customerId && (paymentStatus === 'Credit' || paidAmount < total)) {
+            const customer = await Customer.findById(customerId);
+            // Use customer specific limit if > 0, otherwise fallback to store global limit
+            const effectiveLimit = (customer && customer.creditLimit > 0) ? customer.creditLimit : (store?.financialSettings?.creditSaleLimit || 0);
+
+            if (effectiveLimit > 0) {
+                const newDebt = total - paidAmount;
+                const projectedBalance = (customer?.outstandingBalance || 0) + newDebt;
+
+                // Allow override if 'force' flag is sent, or throw error
+                if (projectedBalance > effectiveLimit && !req.body.forceCreditOverride) {
+                    throw new Error(`LimitExceededError: Credit Limit is ${effectiveLimit}. Projected Balance: ${projectedBalance}. Manager override required.`);
+                }
+            }
+        }
 
         // Fetch user to get employeeId
         const user = await User.findById(userId);
@@ -166,7 +217,10 @@ export const createSale = async (req, res) => {
             doctorName,
             patientDetails,
             notes,
-            taxAmount,
+            taxAmount: totalTax,
+            gstAmount: totalGstAmount,
+            advanceTaxAmount: totalAdvanceTaxAmount,
+            saleTaxAmount: totalSaleTaxAmount,
             paymentReference
         });
 
@@ -257,7 +311,6 @@ export const createSale = async (req, res) => {
                         });
                     });
 
-                    // Update customer type if they have debt
                     // Update customer type if they have debt
                     if (customer.outstandingBalance > 0 && customer.customerType === 'Regular') {
                         customer.customerType = 'Credit';
@@ -445,6 +498,16 @@ export const cancelSale = async (req, res) => {
         sale.items.forEach(i => i.condition = 'Cancelled'); // Helper flag if needed
         await sale.save();
 
+        // ✅ Log Audit for VOID
+        await logAudit({
+            storeId: req.user.storeId,
+            staffId: req.user.id,
+            action: 'INVOICE_VOIDED',
+            details: `Invoice VOIDED: ${sale.invoiceNumber}. Amount PKR ${sale.total} reversed.`,
+            metadata: { saleId: sale._id, invoiceNumber: sale.invoiceNumber, total: sale.total },
+            req
+        });
+
         res.json({ msg: 'Sale cancelled, stock restored, and ledger reversed.' });
     } catch (err) {
         console.error('Cancel Error:', err.message);
@@ -481,9 +544,25 @@ export const generateInvoicePDF = async (req, res) => {
 
             // Header Box (Step 1)
             doc.rect(30, y, 535, 65).fill('#f8fafc');
-            doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
-            doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || 'Main Bazar Timergara'}`, 40, y + 30);
-            doc.text(`Phone: ${store?.phone || '03XX-XXXXXXX'} | Drug License: ${store?.licenseNumber || 'DL-12345'} | NTN: ${store?.ntn || '1234567-8'}`, 40, y + 42);
+
+            // Add Logo if exists
+            if (store?.receiptSettings?.showLogo && store?.logoUrl) {
+                try {
+                    const logoPath = path.join(process.cwd(), store.logoUrl);
+                    doc.image(logoPath, 40, y + 10, { height: 45 });
+                    doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 100, y + 10);
+                    doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || 'Main Bazar Timergara'}`, 100, y + 30);
+                    doc.text(`Phone: ${store?.phone || '03XX-XXXXXXX'} | DL: ${store?.licenseNumber || 'DL-12345'} | NTN: ${store?.ntn || '1234567-8'}`, 100, y + 42);
+                } catch (logoErr) {
+                    doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
+                    doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || 'Main Bazar Timergara'}`, 40, y + 30);
+                    doc.text(`Phone: ${store?.phone || '03XX-XXXXXXX'} | Drug License: ${store?.licenseNumber || 'DL-12345'} | NTN: ${store?.ntn || '1234567-8'}`, 40, y + 42);
+                }
+            } else {
+                doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
+                doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || 'Main Bazar Timergara'}`, 40, y + 30);
+                doc.text(`Phone: ${store?.phone || '03XX-XXXXXXX'} | Drug License: ${store?.licenseNumber || 'DL-12345'} | NTN: ${store?.ntn || '1234567-8'}`, 40, y + 42);
+            }
 
             // Title (Step 2)
             doc.font('Helvetica-Bold').fontSize(12).fillColor('#1e293b').text('*** SALE INVOICE ***', 400, y + 10, { width: 150, align: 'right' });
@@ -551,7 +630,12 @@ export const generateInvoicePDF = async (req, res) => {
                 doc.text(item.expiry ? new Date(item.expiry).toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' }) : '-', 250, y);
                 doc.text(item.quantity.toString(), 310, y, { width: 30, align: 'center' });
                 doc.text(item.salePrice.toLocaleString(), 350, y, { width: 50, align: 'right' });
-                doc.text('0', 410, y, { width: 40, align: 'right' }); // Individual item discount if any
+
+                // Detailed Tax in DISC column or similar? Let's use the space effectively.
+                const taxPerc = `G:${item.gstRate || 0}% A:${item.advanceTaxRate || 0}%`;
+                doc.fontSize(7).fillColor('#64748b').text(taxPerc, 410, y, { width: 45, align: 'right' });
+                doc.fontSize(9).fillColor('#1e293b');
+
                 doc.text(item.total.toLocaleString(), 460, y, { width: 90, align: 'right' });
                 y += 18;
             });
@@ -574,7 +658,16 @@ export const generateInvoicePDF = async (req, res) => {
                 const perc = sale.discountPercentage?.toFixed(2) || '0';
                 drawSummaryRow(`Discount (${perc}%):`, `-${sale.discountAmount.toLocaleString()}`);
             }
-            drawSummaryRow('GST (if any):', (sale.taxAmount || 0).toLocaleString());
+            if (sale.gstAmount > 0) drawSummaryRow('GST Total:', sale.gstAmount.toLocaleString());
+            if (sale.advanceTaxAmount > 0) drawSummaryRow('Advance Tax:', sale.advanceTaxAmount.toLocaleString());
+            if (sale.saleTaxAmount > 0) drawSummaryRow('Sale Tax:', sale.saleTaxAmount.toLocaleString());
+            if (sale.taxAmount > 0 && !sale.gstAmount && !sale.advanceTaxAmount && !sale.saleTaxAmount) {
+                drawSummaryRow('Tax Total:', sale.taxAmount.toLocaleString());
+            }
+            if (sale.taxAmount > 0 && !sale.gstAmount) {
+                // If there's tax but no specific GST, show GST (0.00) to keep user happy
+                drawSummaryRow('GST (0%):', '0.00');
+            }
             drawSummaryRow('Grand Total:', `PKR ${sale.total.toLocaleString()}`, true);
 
             y += 2;

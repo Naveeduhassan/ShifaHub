@@ -1,5 +1,7 @@
 // src/pages/sales/Sales.jsx
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom'; // Keeping for now, will remove later if unused
+import { generateReceiptHtml } from '../../utils/receiptGenerator';
 import { useMutation, useQueryClient, useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -39,6 +41,8 @@ import { saveOfflineSale } from '../../utils/offlineDb';
 import BarcodeScanner from '../../components/shared/BarcodeScanner';
 import PermissionGuard from '../../components/shared/PermissionGuard';
 import { PERMISSIONS } from '../../constants/permissions';
+import { printRecord } from '../../utils/receiptGenerator';
+import { printStandardInvoice } from '../../utils/standardInvoiceGenerator';
 
 
 const Sales = () => {
@@ -100,7 +104,12 @@ const Sales = () => {
         queryKey: ['medicines-search', searchTerm],
         queryFn: async () => {
             if (!searchTerm) return [];
-            const res = await api.get('/medicine/search', { params: { q: searchTerm } });
+            const res = await api.get('/medicine/search', {
+                params: {
+                    q: searchTerm,
+                    ignoreOutOfStock: store?.inventorySettings?.autoOutOfStock || false
+                }
+            });
             return res.data.medicines;
         },
         enabled: searchTerm.length > 1
@@ -346,6 +355,16 @@ const Sales = () => {
         localStorage.setItem('shifahub_autoprint', autoPrint);
     }, [autoPrint]);
 
+    // Reliable Printing Logic
+    const handlePrint = (sale, style = 'thermal') => {
+        if (!sale) return;
+        if (style === 'thermal') {
+            printRecord(store, sale, 'sale');
+        } else {
+            printStandardInvoice(store, sale, 'sale');
+        }
+    };
+
     const createSaleMutation = useMutation({
         mutationFn: (saleData) => api.post('/sale', saleData),
         onSuccess: (res) => {
@@ -358,10 +377,7 @@ const Sales = () => {
 
             // Pro Tip: Auto-trigger print if enabled
             if (autoPrint) {
-                setSaleToPrint(res.data.sale);
-                setTimeout(() => {
-                    window.print();
-                }, 500); // Small delay to let the modal content render
+                handlePrint(res.data.sale);
             }
         },
         onError: (error) => {
@@ -398,9 +414,12 @@ const Sales = () => {
                 quantity: item.quantity,
                 name: item.name,
                 salePrice: item.salePrice,
+                taxRate: (item.gst || 0) + (item.advanceTax || 0) + (item.saleTax || 0),
+                taxAmount: (item.salePrice * item.quantity * ((item.gst || 0) + (item.advanceTax || 0) + (item.saleTax || 0)) / 100),
                 batchNumber: item.batchNumber,
                 expiry: item.expiry,
-                unit: item.unit // ✅ Send selected unit to backend
+                unit: item.unit,
+                total: (item.salePrice * item.quantity) // Backend will add tax to this if needed or take as gross
             })),
             customerName: customerName || 'Guest',
             customerPhone,
@@ -795,11 +814,7 @@ const Sales = () => {
                 ) : (
                     <SalesHistory
                         isRtl={isRtl}
-                        onPrint={(sale) => {
-                            setSaleToPrint(sale);
-                            // Brief delay to ensure state updates before print dialog
-                            setTimeout(() => window.print(), 100);
-                        }}
+                        onPrint={(sale) => handlePrint(sale)}
                     />
                 )}
             </motion.div>
@@ -1152,7 +1167,7 @@ const Sales = () => {
                             initial={{ scale: 0.9, opacity: 0 }}
                             animate={{ scale: 1, opacity: 1 }}
                             exit={{ scale: 0.9, opacity: 0 }}
-                            className="bg-white w-full max-w-sm rounded-[3rem] shadow-2xl relative z-101 overflow-hidden"
+                            className="bg-white w-full max-w-[400px] rounded-[3rem] shadow-2xl relative z-101 overflow-hidden"
                         >
                             <div className="p-8 text-center flex flex-col items-center max-h-[90vh] overflow-y-auto">
                                 <div className="w-20 h-20 bg-green-50 rounded-full flex items-center justify-center mb-6">
@@ -1250,23 +1265,29 @@ const Sales = () => {
                                     )}
                                 </div>
 
-                                <div className="grid grid-cols-2 gap-4 w-full">
+                                <div className="grid grid-cols-1 gap-3 w-full">
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <button
+                                            onClick={() => handlePrint(lastSale, 'thermal')}
+                                            className="flex flex-col items-center gap-2 p-5 bg-slate-900 rounded-4xl text-white font-black text-[10px] uppercase tracking-widest hover:bg-black transition-all shadow-xl shadow-slate-200"
+                                        >
+                                            <Printer className="w-6 h-6" />
+                                            Print Thermal
+                                        </button>
+                                        <button
+                                            onClick={() => handlePrint(lastSale, 'mall')}
+                                            className="flex flex-col items-center gap-2 p-5 bg-blue-600 rounded-4xl text-white font-black text-[10px] uppercase tracking-widest hover:bg-blue-700 transition-all shadow-xl shadow-blue-100"
+                                        >
+                                            <FileText className="w-6 h-6" />
+                                            Mall Invoice
+                                        </button>
+                                    </div>
                                     <button
                                         onClick={downloadInvoice}
-                                        className="flex flex-col items-center gap-2 p-5 bg-slate-50 rounded-4xl text-slate-600 font-black text-xs uppercase tracking-widest hover:bg-slate-100 transition-colors"
+                                        className="flex items-center justify-center gap-2 p-4 bg-slate-50 rounded-2xl text-slate-500 font-bold text-[10px] uppercase tracking-widest hover:bg-slate-100 transition-colors"
                                     >
-                                        <Download className="w-6 h-6 text-shifa-blue" />
-                                        {t('invoice')}
-                                    </button>
-                                    <button
-                                        onClick={() => {
-                                            setSaleToPrint(lastSale);
-                                            setTimeout(() => window.print(), 100);
-                                        }}
-                                        className="flex flex-col items-center gap-2 p-5 bg-slate-50 rounded-4xl text-slate-600 font-black text-xs uppercase tracking-widest hover:bg-slate-100 transition-colors"
-                                    >
-                                        <Printer className="w-6 h-6 text-shifa-green" />
-                                        {t('print')}
+                                        <Download className="w-4 h-4" />
+                                        Download PDF Receipt
                                     </button>
                                 </div>
 
@@ -1295,158 +1316,13 @@ const Sales = () => {
                 )}
             </AnimatePresence>
 
-            {/* Hidden Thermal Sale Invoice (Only visible during print) */}
-            <div id="thermal-receipt" className="hidden print:block">
-                <div style={{ textAlign: 'center', marginBottom: '2mm' }}>
-                    {store?.logoUrl && store?.receiptSettings?.showLogo && (
-                        <div style={{ marginBottom: '2mm' }}>
-                            <img
-                                src={`${api.defaults.baseURL.replace('/api', '')}${store.logoUrl}`}
-                                alt="logo"
-                                loading="eager"
-                                fetchPriority="high"
-                                style={{ width: '25mm', height: 'auto', maxHeight: '15mm', objectFit: 'contain' }}
-                            />
-
-                        </div>
-                    )}
-                    <h2 style={{ fontSize: '12pt', fontWeight: 'bold', margin: '0 0 1pt 0' }}>{store?.name || 'SHIFA HUB PHARMACY'}</h2>
-                    <p style={{ fontSize: '7.5pt', margin: '0' }}>{store?.address || 'Main Bazar Timergara'}</p>
-                    <p style={{ fontSize: '7.5pt', margin: '0' }}>Phone: {store?.phone || '03XX-XXXXXXX'}</p>
-                    <p style={{ fontSize: '7pt', margin: '0', opacity: 0.8 }}>DL: {store?.licenseNumber || 'DL-12345'} | NTN: {store?.ntn || '1234567-8'}</p>
-                    <div style={{ borderBottom: '1px dashed black', margin: '2mm 0' }}></div>
-                    <h3 style={{ fontSize: '9pt', fontWeight: 'bold', margin: '1mm 0' }}>*** SALE INVOICE ***</h3>
-                </div>
-
-
-                <div style={{ fontSize: '7.5pt', marginBottom: '2mm', lineHeight: '1.2' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Inv No: S-{(saleToPrint || lastSale)?.invoiceNumber || (saleToPrint || lastSale)?._id?.slice(-6).toUpperCase()}</span>
-                        <span>Date: {new Date((saleToPrint || lastSale)?.createdAt || Date.now()).toLocaleDateString()}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Time: {new Date((saleToPrint || lastSale)?.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                        <span>Role: Cashier</span>
-                    </div>
-                    <div style={{ borderBottom: '1px solid #eee', margin: '1mm 0' }}></div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span style={{ fontWeight: 'bold' }}>Customer:</span>
-                        <span>{(saleToPrint || lastSale)?.customerName || 'Guest'}</span>
-                    </div>
-                    {(saleToPrint || lastSale)?.customerPhone && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                            <span>Phone:</span>
-                            <span>{(saleToPrint || lastSale)?.customerPhone}</span>
-                        </div>
-                    )}
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Served By:</span>
-                        <span>{(saleToPrint || lastSale)?.salesmanName || 'Admin'} ({(saleToPrint || lastSale)?.salesmanEmployeeId || 'OWNER'})</span>
-                    </div>
-
-                    {/* Pro Details (Compact) */}
-                    {(saleToPrint || lastSale)?.doctorName && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '0.5mm' }}>
-                            <span style={{ fontWeight: 'bold' }}>Dr:</span>
-                            <span>{(saleToPrint || lastSale).doctorName}</span>
-                        </div>
-                    )}
-                </div>
-
-                <table style={{ width: '100%', fontSize: '7.5pt', borderCollapse: 'collapse', marginBottom: '2mm' }}>
-                    <thead>
-                        <tr style={{ borderBottom: '1px solid black' }}>
-                            <th style={{ textAlign: 'left', paddingBottom: '0.5mm' }}>Medicine</th>
-                            <th style={{ textAlign: 'center' }}>Batch</th>
-                            <th style={{ textAlign: 'center' }}>Qty</th>
-                            <th style={{ textAlign: 'right' }}>Total</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {(saleToPrint || lastSale)?.items?.map((item, idx) => (
-                            <tr key={idx} style={{ borderBottom: '0.1mm solid #eee' }}>
-                                <td style={{ padding: '0.5mm 0' }}>
-                                    <span style={{ fontWeight: 'bold' }}>{item.name}</span>
-                                    <div style={{ fontSize: '6.5pt', color: '#666' }}>Exp: {item.expiry ? new Date(item.expiry).toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' }) : '-'}</div>
-                                </td>
-                                <td style={{ textAlign: 'center', fontSize: '7pt' }}>{item.batchNumber}</td>
-                                <td style={{ textAlign: 'center' }}>{item.quantity}</td>
-                                <td style={{ textAlign: 'right' }}>{(item.salePrice * item.quantity).toLocaleString()}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-
-                <div style={{ borderTop: '0.5mm solid black', paddingTop: '1mm' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8pt' }}>
-                        <span>Sub Total:</span>
-                        <span>{(saleToPrint || lastSale)?.subtotal?.toLocaleString()}</span>
-                    </div>
-                    {(saleToPrint || lastSale)?.discountAmount > 0 && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8pt' }}>
-                            <span>Discount ({(saleToPrint || lastSale)?.discountPercentage?.toFixed(1)}%):</span>
-                            <span>-{(saleToPrint || lastSale)?.discountAmount?.toLocaleString()}</span>
-                        </div>
-                    )}
-                    {(saleToPrint || lastSale)?.taxAmount > 0 && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8pt' }}>
-                            <span>GST:</span>
-                            <span>{(saleToPrint || lastSale)?.taxAmount?.toLocaleString()}</span>
-                        </div>
-                    )}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10pt', fontWeight: 'bold', borderTop: '0.2mm solid #000', marginTop: '0.5mm', paddingTop: '0.5mm' }}>
-                        <span>Grand Total:</span>
-                        <span>PKR {(saleToPrint || lastSale)?.total?.toLocaleString()}</span>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '8pt', marginTop: '1mm' }}>
-                        <span>Paid Amount:</span>
-                        <span>PKR {(saleToPrint || lastSale)?.paidAmount?.toLocaleString()}</span>
-                    </div>
-                    {((saleToPrint || lastSale)?.total - (saleToPrint || lastSale)?.paidAmount) > 0 && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', fontWeight: 'bold', color: 'red' }}>
-                            <span>Balance Due:</span>
-                            <span>PKR {((saleToPrint || lastSale).total - (saleToPrint || lastSale).paidAmount).toLocaleString()}</span>
-                        </div>
-                    )}
-
-                    <div style={{ marginTop: '2mm', fontSize: '7.5pt' }}>
-                        <span style={{ fontWeight: 'bold' }}>Payment:</span> {(saleToPrint || lastSale)?.paymentMethod?.toUpperCase()} ({(saleToPrint || lastSale)?.paymentStatus})
-                    </div>
-
-                    {(saleToPrint || lastSale)?.notes && (
-                        <div style={{ marginTop: '1.5mm', fontSize: '7pt', fontStyle: 'italic', borderTop: '1px dashed #eee', paddingTop: '1mm' }}>
-                            Note: {(saleToPrint || lastSale).notes}
-                        </div>
-                    )}
-
-                    {store?.receiptSettings?.showQrCode && (
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', marginTop: '3mm', gap: '1mm' }}>
-                            <QRCodeCanvas
-                                value={`INV-${(saleToPrint || lastSale)?.invoiceNumber || (saleToPrint || lastSale)?._id}`}
-                                size={60}
-                                level="M"
-                            />
-                            <span style={{ fontSize: '6pt', color: '#666' }}>Scan to Verify Invoice</span>
-                        </div>
-                    )}
-
-                    <div style={{ textAlign: 'center', marginTop: '4mm', fontSize: '7.5pt', borderTop: '0.2mm solid black', paddingTop: '1.5mm' }}>
-                        {store?.receiptSettings?.showFooterMessage && store?.receiptSettings?.footerMessage ? (
-                            <p style={{ margin: '0 0 1mm 0', fontWeight: 'bold', whiteSpace: 'pre-line' }}>{store.receiptSettings.footerMessage}</p>
-                        ) : (
-                            <p style={{ margin: '0 0 1mm 0', fontWeight: 'bold' }}>Thank You for Your Trust</p>
-                        )}
-                        <p style={{ margin: '0', fontSize: '6pt' }}>Powered by ShifaHub</p>
-                    </div>
-                </div>
-            </div>
-
+            {/* Barcode Scanner Overlay */}
             {showScanner && (
                 <BarcodeScanner
                     onScan={handleScan}
                     onClose={() => setShowScanner(false)}
                     isRtl={isRtl}
+                    mode={store?.advancedSettings?.scannerMode || 'standard'}
                 />
             )}
         </div>

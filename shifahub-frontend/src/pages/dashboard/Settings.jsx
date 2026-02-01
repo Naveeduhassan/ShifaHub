@@ -1,5 +1,6 @@
 // src/pages/dashboard/Settings.jsx
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
 import {
@@ -43,6 +44,7 @@ const Settings = () => {
     const { t, i18n } = useTranslation();
     const isRtl = i18n.language === 'ur';
     const queryClient = useQueryClient();
+    const navigate = useNavigate();
     const [activeTab, setActiveTab] = useState('profile');
 
     const TabButton = ({ id, icon, label }) => (
@@ -161,58 +163,17 @@ const Settings = () => {
 
     useEffect(() => {
         if (store) {
-            setFormData({
-                name: store.name || '',
-                address: store.address || '',
-                phone: store.phone || '',
-                whatsapp: store.whatsapp || '',
-                ntn: store.ntn || '',
-                currency: store.currency || 'PKR',
-                alertDays: store.alertDays || 30,
-                language: store.language || 'en',
-                defaultReportRange: store.defaultReportRange || '1',
-                logoUrl: store.logoUrl || '',
-                receiptSettings: store.receiptSettings || {
-                    footerMessage: 'Medicines once sold cannot be returned without invoice.',
-                    showFooterMessage: true,
-                    showLogo: true,
-                    showQrCode: true,
-                    enableCameraScanner: true,
-                    enableHandheldScanner: true,
-                    paperSize: 'thermal',
-                    headerMessage: ''
-                },
-                inventorySettings: store.inventorySettings || {
-                    lowStockThreshold: 10,
-                    expiryAlertDays: 30,
-                    autoOutOfStock: true,
-                    batchTracking: true
-                },
-                financialSettings: store.financialSettings || {
-                    profitCalculationMethod: 'Average',
-                    creditSaleLimit: 0,
-                    taxPercentage: 0,
-                    expenseCategories: ['Rent', 'Electricity', 'Salaries', 'Others']
-                },
-                notificationSettings: store.notificationSettings || {
-                    expiryAlerts: true,
-                    lowStockAlerts: true,
-                    emailAlerts: false,
-                    whatsappAlerts: false,
-                    dailySummary: true
-                },
-                advancedSettings: store.advancedSettings || {
-                    scannerMode: 'standard',
-                    aiMode: 'disabled'
-                },
-                layout: store.layout || 'sidebar',
-                brandingColors: store.brandingColors || {
-                    primary: '#0ea5e9',
-                    secondary: '#0f172a'
-                }
-            });
+            setFormData(prev => ({
+                ...prev,
+                ...store,
+                receiptSettings: { ...prev.receiptSettings, ...(store.receiptSettings || {}) },
+                inventorySettings: { ...prev.inventorySettings, ...(store.inventorySettings || {}) },
+                financialSettings: { ...prev.financialSettings, ...(store.financialSettings || {}) },
+                notificationSettings: { ...prev.notificationSettings, ...(store.notificationSettings || {}) },
+                advancedSettings: { ...prev.advancedSettings, ...(store.advancedSettings || {}) },
+                brandingColors: { ...prev.brandingColors, ...(store.brandingColors || {}) }
+            }));
             if (store.logoUrl) setLogoPreview(store.logoUrl);
-
         }
     }, [store]);
 
@@ -710,78 +671,34 @@ const Settings = () => {
 
                                 {store?.optionalExtras?.hasScannerSupport && (
                                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                        <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
-                                                    <ImageIcon className="w-5 h-5 text-shifa-blue" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm font-black text-slate-800">{isRtl ? 'لوگو دکھائیں' : 'Show Logo'}</p>
-                                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'رسید کے اوپر' : 'On Top of Receipt'}</p>
-                                                </div>
-                                            </div>
-                                            <button
-                                                onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, showLogo: !prev.receiptSettings.showLogo } }))}
-                                                className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.showLogo ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                                            >
-                                                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.showLogo ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
-                                            </button>
-                                        </div>
-
-                                        <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
-                                                    <QrCode className="w-5 h-5 text-shifa-blue" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm font-black text-slate-800">{isRtl ? 'کیو آر کوڈ' : 'Invoice QR Code'}</p>
-                                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'رسید کی تصدیق کے لیے' : 'For Verification'}</p>
-                                                </div>
-                                            </div>
-                                            <button
-                                                onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, showQrCode: !prev.receiptSettings.showQrCode } }))}
-                                                className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.showQrCode ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                                            >
-                                                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.showQrCode ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
-                                            </button>
-                                        </div>
-
-                                        <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
-                                                    <Phone className="w-5 h-5 text-shifa-blue" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm font-black text-slate-800">{isRtl ? 'موبائل کیمرہ اسکینر' : 'Mobile Cam Scanner'}</p>
-                                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'کیمرہ استعمال کریں' : 'Enable Camera Scan'}</p>
-                                                </div>
-                                            </div>
-                                            <button
-                                                onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, enableCameraScanner: !prev.receiptSettings.enableCameraScanner } }))}
-                                                className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.enableCameraScanner ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                                            >
-                                                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.enableCameraScanner ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
-                                            </button>
-                                        </div>
-
-                                        <div className="flex items-center justify-between p-5 bg-slate-50 rounded-2xl border border-slate-100">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center shadow-sm">
-                                                    <Shield className="w-5 h-5 text-shifa-blue" />
-                                                </div>
-                                                <div>
-                                                    <p className="text-sm font-black text-slate-800">{isRtl ? 'ہینڈ ہیلڈ اسکینر' : 'Handheld Scanner'}</p>
-                                                    <p className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">{isRtl ? 'بیرونی ڈیوائس' : 'Hardware Optimization'}</p>
-                                                </div>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                onClick={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, enableHandheldScanner: !prev.receiptSettings.enableHandheldScanner } }))}
-                                                className={`w-12 h-6 rounded-full transition-all relative ${formData.receiptSettings.enableHandheldScanner ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                                            >
-                                                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-all ${formData.receiptSettings.enableHandheldScanner ? (isRtl ? 'left-1' : 'right-1') : (isRtl ? 'right-1' : 'left-1')}`} />
-                                            </button>
-                                        </div>
+                                        <ToggleSwitch
+                                            label={isRtl ? 'لوگو دکھائیں' : 'Show Logo'}
+                                            sublabel={isRtl ? 'رسید کے اوپر' : 'On Top of Receipt'}
+                                            checked={formData.receiptSettings.showLogo}
+                                            onChange={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, showLogo: !prev.receiptSettings.showLogo } }))}
+                                            icon={ImageIcon}
+                                        />
+                                        <ToggleSwitch
+                                            label={isRtl ? 'کیو آر کوڈ' : 'Invoice QR Code'}
+                                            sublabel={isRtl ? 'رسید کی تصدیق کے لیے' : 'For Verification'}
+                                            checked={formData.receiptSettings.showQrCode}
+                                            onChange={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, showQrCode: !prev.receiptSettings.showQrCode } }))}
+                                            icon={QrCode}
+                                        />
+                                        <ToggleSwitch
+                                            label={isRtl ? 'موبائل کیمرہ اسکینر' : 'Mobile Cam Scanner'}
+                                            sublabel={isRtl ? 'کیمرہ اسکیننگ فعال کریں' : 'Enable Camera Scan'}
+                                            checked={formData.receiptSettings.enableCameraScanner}
+                                            onChange={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, enableCameraScanner: !prev.receiptSettings.enableCameraScanner } }))}
+                                            icon={Phone}
+                                        />
+                                        <ToggleSwitch
+                                            label={isRtl ? 'ہینڈ ہیلڈ اسکینر' : 'Handheld Scanner'}
+                                            sublabel={isRtl ? 'ہارڈویئر آپٹیمائزیشن' : 'Hardware Optimization'}
+                                            checked={formData.receiptSettings.enableHandheldScanner}
+                                            onChange={() => setFormData(prev => ({ ...prev, receiptSettings: { ...prev.receiptSettings, enableHandheldScanner: !prev.receiptSettings.enableHandheldScanner } }))}
+                                            icon={Shield}
+                                        />
                                     </div>
                                 )}
 
@@ -889,7 +806,7 @@ const Settings = () => {
                                 <motion.button
                                     whileHover={{ scale: 1.05 }}
                                     whileTap={{ scale: 0.95 }}
-                                    onClick={() => window.location.href = '/dashboard/staff'}
+                                    onClick={() => navigate('/dashboard/staff')}
                                     className="bg-shifa-blue text-white px-8 py-4 rounded-2xl font-black uppercase tracking-widest text-sm shadow-xl shadow-shifa-blue/20 inline-flex items-center gap-3"
                                 >
                                     <Users className="w-5 h-5" />
@@ -1044,6 +961,13 @@ const Settings = () => {
                                     icon={Globe}
                                 />
                                 <ToggleSwitch
+                                    label={isRtl ? 'واٹس ایپ الرٹس' : 'WhatsApp Alerts'}
+                                    sublabel={isRtl ? 'اہم اطلاعات بذریعہ واٹس ایپ' : 'Critical alerts via WhatsApp'}
+                                    checked={formData.notificationSettings.whatsappAlerts}
+                                    onChange={() => setFormData({ ...formData, notificationSettings: { ...formData.notificationSettings, whatsappAlerts: !formData.notificationSettings.whatsappAlerts } })}
+                                    icon={MessageSquare}
+                                />
+                                <ToggleSwitch
                                     label={isRtl ? 'روزانہ خلاصہ' : 'Daily Summary'}
                                     sublabel={isRtl ? 'دن بھر کی کارکردگی' : 'Daily performance summary'}
                                     checked={formData.notificationSettings.dailySummary}
@@ -1083,7 +1007,7 @@ const Settings = () => {
                                     <motion.button
                                         whileHover={{ scale: 1.02 }}
                                         whileTap={{ scale: 0.98 }}
-                                        onClick={() => window.location.href = '/dashboard/subscription'}
+                                        onClick={() => navigate('/dashboard/subscription')}
                                         className="w-full bg-slate-900 text-white py-4 rounded-2xl font-black uppercase tracking-widest text-sm shadow-xl shadow-slate-900/10 flex items-center justify-center gap-3"
                                     >
                                         <CreditCard className="w-5 h-5" />
@@ -1151,7 +1075,7 @@ const Settings = () => {
 
                                 <div className="space-y-3">
                                     <label className="text-sm font-black text-slate-700 uppercase tracking-widest leading-none block px-1">
-                                        {isRtl ? 'اے آئی موڈ' : 'AI Insights Mode'}
+                                        {isRtl ? 'ایڈوانسڈ موڈ' : 'Advanced Analysis Mode'}
                                     </label>
                                     <div className="relative group">
                                         <Globe className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 group-focus-within:text-shifa-blue transition-colors`} />
@@ -1161,7 +1085,7 @@ const Settings = () => {
                                             className={inputClasses}
                                         >
                                             <option value="disabled">{isRtl ? 'غیر فعال' : 'Disabled'}</option>
-                                            <option value="predictive">{isRtl ? 'پیش گوئی اسٹاک (AI)' : 'Predictive Stock (AI)'}</option>
+                                            <option value="predictive">{isRtl ? 'اسٹاک پیشن گوئی' : 'Stock Forecasting'}</option>
                                             <option value="financial">{isRtl ? 'مالیاتی پیشن گوئی' : 'Financial Forecaster'}</option>
                                         </select>
                                     </div>

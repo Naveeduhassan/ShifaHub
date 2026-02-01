@@ -25,6 +25,8 @@ import Button from '../../components/ui/Button';
 import Input from '../../components/ui/Input';
 import toast from 'react-hot-toast';
 import BarcodeScanner from '../../components/shared/BarcodeScanner';
+import { printRecord } from '../../utils/receiptGenerator';
+import { printStandardInvoice } from '../../utils/standardInvoiceGenerator';
 
 
 const Returns = () => {
@@ -43,6 +45,7 @@ const Returns = () => {
     const [returnType, setReturnType] = useState('Cash Return'); // ✅ Added state to fix ReferenceError
     const [showPreview, setShowPreview] = useState(false); // Debugging preview
     const [showScanner, setShowScanner] = useState(false);
+    const [itemFilter, setItemFilter] = useState('');
 
 
     // Fetch store info for receipt header
@@ -67,12 +70,25 @@ const Returns = () => {
     const liveRefundTotal = useMemo(() => {
         const items = Object.values(returnItems);
         if (items.length === 0) return 0;
-        return items.reduce((sum, item) => {
+
+        let subtotal = 0;
+        let taxTotal = 0;
+
+        items.forEach(item => {
             const qty = Number(item.quantity) || 0;
             const price = Number(item.unitPrice) || 0;
-            return sum + (qty * price);
-        }, 0);
-    }, [returnItems]);
+            const itemGross = qty * price;
+            subtotal += itemGross;
+
+            // Pro-rated tax calculation for UI
+            const originalTaxRatio = (fetchedSale?.taxAmount || 0) / (fetchedSale?.subtotal || 1);
+            taxTotal += itemGross * originalTaxRatio;
+        });
+
+        const grossWithTax = subtotal + taxTotal;
+        const discountPercent = fetchedSale?.discountPercentage || 0;
+        return grossWithTax - (grossWithTax * discountPercent / 100);
+    }, [returnItems, fetchedSale]);
 
     const itemsCount = useMemo(() => Object.keys(returnItems).length, [returnItems]);
 
@@ -87,6 +103,11 @@ const Returns = () => {
                 setFetchedSale(found);
                 setReturnItems({});
                 toast.success('Invoice Verified');
+                // Auto-focus first quantity input
+                setTimeout(() => {
+                    const firstInput = document.querySelector('input[placeholder="0"]');
+                    firstInput?.focus();
+                }, 300);
             } else {
                 toast.error('Invoice not found');
                 setFetchedSale(null);
@@ -184,17 +205,14 @@ const Returns = () => {
 
     const handleThermalPrint = (ret = null) => {
         const data = ret || returnToPrint;
-        if (!data) {
-            console.error('No return data available for printing');
-            toast.error('No return data available');
-            return;
-        }
-        console.log('Printing return data:', data);
-        setReturnToPrint(data);
-        // Use requestAnimationFrame to ensure state update completes before print
-        requestAnimationFrame(() => {
-            setTimeout(() => window.print(), 500);
-        });
+        if (!data) return toast.error('No data to print');
+        printRecord(store, data, 'return');
+    };
+
+    const handleStandardPrint = (ret = null) => {
+        const data = ret || returnToPrint;
+        if (!data) return toast.error('No data to print');
+        printStandardInvoice(store, data, 'return');
     };
 
     return (
@@ -316,22 +334,20 @@ const Returns = () => {
                                     <div className="absolute top-0 right-0 w-40 h-40 bg-white/5 rounded-full -mr-20 -mt-20 group-hover:scale-110 transition-transform"></div>
                                     <div className="relative z-10 flex flex-col md:flex-row justify-between items-center gap-6">
                                         <div>
-                                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Live Refund Calculator</p>
+                                            <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4">Refund Calculation (Automatic)</p>
                                             <div className="flex items-end gap-2 mb-2">
                                                 <span className="text-sm font-black text-red-400 mb-4 font-mono">PKR</span>
-                                                <input
-                                                    type="number"
-                                                    className="text-6xl font-black tracking-tighter tabular-nums bg-transparent border-b-2 border-white/20 focus:border-white focus:outline-none w-full md:w-auto text-white placeholder-slate-600 appearance-none"
-                                                    value={manualRefundAmount}
-                                                    onChange={(e) => setManualRefundAmount(e.target.value)}
-                                                    placeholder={liveRefundTotal || "0"}
-                                                    style={{ MozAppearance: 'textfield' }}
-                                                />
+                                                <span className="text-6xl font-black tracking-tighter tabular-nums text-white">
+                                                    {(manualRefundAmount !== '' ? Number(manualRefundAmount) : liveRefundTotal).toLocaleString()}
+                                                </span>
                                             </div>
                                             <div className="flex gap-4 items-center">
-                                                <p className="text-xs font-bold text-slate-400">Total Refund Amount</p>
-                                                {manualRefundAmount !== '' && (
-                                                    <button onClick={() => setManualRefundAmount('')} className="text-[10px] text-red-400 hover:text-red-300 font-bold uppercase tracking-wider">Reset to Auto</button>
+                                                <p className="text-xs font-bold text-slate-400">Total Credit/Refund to Customer</p>
+                                                {fetchedSale?.discountPercentage > 0 && (
+                                                    <span className="text-[10px] text-red-400 font-bold uppercase tracking-tight">Includes {fetchedSale.discountPercentage}% Discount Adjustment</span>
+                                                )}
+                                                {fetchedSale?.taxAmount > 0 && (
+                                                    <span className="text-[10px] text-emerald-500 font-bold uppercase tracking-tight ml-auto">Includes GST Refund</span>
                                                 )}
                                             </div>
                                         </div>
@@ -352,93 +368,103 @@ const Returns = () => {
                                     </div>
                                 </div>
 
-                                <div className="space-y-4">
-                                    <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
-                                        <PackageX className="w-4 h-4 text-red-500" /> Choose items to return
-                                    </h4>
+                                <div className="space-y-6">
+                                    <div className="flex flex-col md:flex-row justify-between items-end gap-4">
+                                        <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                                            <PackageX className="w-4 h-4 text-red-500" /> Choose items to return
+                                        </h4>
+                                        <div className="relative w-full md:w-64">
+                                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />
+                                            <input
+                                                type="text"
+                                                placeholder="Filter medicine..."
+                                                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-100 rounded-xl text-xs font-bold focus:outline-none focus:ring-1 focus:ring-red-500"
+                                                value={itemFilter}
+                                                onChange={(e) => setItemFilter(e.target.value)}
+                                            />
+                                        </div>
+                                    </div>
                                     <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
-                                        {fetchedSale.items.map((item, idx) => {
-                                            const itemKey = item._id || `${item.medicineId?._id || item.medicineId}-${item.batchNumber}`;
-                                            const isBlocked = fetchedSale.returns?.length > 0;
+                                        {fetchedSale.items
+                                            .filter(item => item.name.toLowerCase().includes(itemFilter.toLowerCase()) || item.batchNumber.toLowerCase().includes(itemFilter.toLowerCase()))
+                                            .map((item, idx) => {
+                                                const itemKey = item._id || `${item.medicineId?._id || item.medicineId}-${item.batchNumber}`;
+                                                const isBlocked = false; // Allowing multiple returns now
 
-                                            return (
-                                                <div key={idx} className={`flex items-center justify-between p-5 rounded-3xl border transition-all ${isBlocked ? 'bg-slate-50 opacity-50 border-slate-100' : 'bg-white border-slate-100 hover:border-red-100'}`}>
-                                                    <div className="flex-1">
-                                                        <p className="font-black text-slate-900">{item.name}</p>
-                                                        <p className="text-[10px] font-bold text-slate-400">Batch: {item.batchNumber} | Sold: {item.quantity}</p>
+                                                return (
+                                                    <div key={idx} className={`flex items-center justify-between p-5 rounded-3xl border transition-all ${isBlocked ? 'bg-slate-50 opacity-50 border-slate-100' : 'bg-white border-slate-100 hover:border-red-100'}`}>
+                                                        <div className="flex-1">
+                                                            <p className="font-black text-slate-900">{item.name}</p>
+                                                            <p className="text-[10px] font-bold text-slate-400">Batch: {item.batchNumber} | Sold: {item.quantity}</p>
+                                                        </div>
+                                                        <div className="flex items-center gap-4">
+                                                            {!isBlocked && (
+                                                                <>
+                                                                    <div className="text-[10px] font-black uppercase text-slate-400 bg-slate-100 px-3 py-1 rounded-lg">
+                                                                        Resellable
+                                                                    </div>
+                                                                    <div className="flex items-center gap-2 bg-slate-100 p-2 rounded-xl border border-slate-200">
+                                                                        <span className="text-[9px] font-black text-slate-400 ml-1">QTY</span>
+                                                                        <input
+                                                                            type="number"
+                                                                            className="w-16 bg-white border-none rounded-lg text-center font-black text-slate-900 text-sm py-1 focus:ring-2 focus:ring-red-500"
+                                                                            value={returnItems[itemKey]?.quantity ?? ''}
+                                                                            onChange={(e) => handleItemChange(item, 'quantity', e.target.value)}
+                                                                            placeholder="0"
+                                                                        />
+                                                                    </div>
+                                                                </>
+                                                            )}
+                                                            {isBlocked && <span className="text-xs font-black text-slate-400">BLOCKED</span>}
+                                                        </div>
                                                     </div>
-                                                    <div className="flex items-center gap-4">
-                                                        {!isBlocked && (
-                                                            <>
-                                                                <select
-                                                                    className="bg-slate-50 border-none rounded-xl px-4 py-2 text-xs font-black uppercase text-slate-600 focus:ring-0"
-                                                                    value={returnItems[itemKey]?.condition || 'Resellable'}
-                                                                    onChange={(e) => handleItemChange(item, 'condition', e.target.value)}
-                                                                >
-                                                                    <option value="Resellable">Resellable</option>
-                                                                    <option value="Damaged">Damaged</option>
-                                                                    <option value="Expired">Expired</option>
-                                                                </select>
-                                                                <div className="flex items-center gap-2 bg-slate-100 p-2 rounded-xl border border-slate-200">
-                                                                    <span className="text-[9px] font-black text-slate-400 ml-1">QTY</span>
-                                                                    <input
-                                                                        type="number"
-                                                                        className="w-16 bg-white border-none rounded-lg text-center font-black text-slate-900 text-sm py-1 focus:ring-2 focus:ring-red-500"
-                                                                        value={returnItems[itemKey]?.quantity ?? ''}
-                                                                        onChange={(e) => handleItemChange(item, 'quantity', e.target.value)}
-                                                                        placeholder="0"
-                                                                    />
-                                                                </div>
-                                                            </>
-                                                        )}
-                                                        {isBlocked && <span className="text-xs font-black text-slate-400">BLOCKED</span>}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
+                                                );
+                                            })}
                                     </div>
-                                </div>
 
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-slate-50">
-                                    <div className="space-y-2">
-                                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Reason (Optional)</label>
-                                        <select
-                                            disabled={fetchedSale.returns?.length > 0}
-                                            className="w-full p-4 bg-slate-50 rounded-2xl border-none font-bold text-slate-800 disabled:opacity-50"
-                                            value={returnReason}
-                                            onChange={(e) => setReturnReason(e.target.value)}
-                                        >
-                                            <option>General Return</option>
-                                            <option>Customer Request</option>
-                                            <option>Wrong Prescription/Medicine</option>
-                                            <option>Damaged Packaging</option>
-                                            <option>Short Expiry Concern</option>
-                                            <option>Side Effect Reported</option>
-                                            <option>Other</option>
-                                        </select>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-slate-50">
+                                        <div className="space-y-2">
+                                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Reason (Optional)</label>
+                                            <select
+                                                disabled={fetchedSale.returns?.length > 0}
+                                                className="w-full p-4 bg-slate-50 rounded-2xl border-none font-bold text-slate-800 disabled:opacity-50"
+                                                value={returnReason}
+                                                onChange={(e) => setReturnReason(e.target.value)}
+                                            >
+                                                <option>General Return</option>
+                                                <option>Customer Request</option>
+                                                <option>Wrong Prescription/Medicine</option>
+                                                <option>Damaged Packaging</option>
+                                                <option>Short Expiry Concern</option>
+                                                <option>Side Effect Reported</option>
+                                                <option>Other</option>
+                                            </select>
+                                        </div>
+                                        <div className="space-y-2">
+                                            <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Return Mode</label>
+                                            <div className="flex bg-slate-50 p-1.5 rounded-2xl border border-slate-100">
+                                                {['Cash Return', 'Store Credit'].map(type => (
+                                                    <button
+                                                        key={type}
+                                                        type="button"
+                                                        onClick={() => setReturnType(type)}
+                                                        className={`flex-1 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${returnType === type ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-600'}`}
+                                                    >
+                                                        {type}
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div className="space-y-2">
-                                        <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Return Mode (Financial)</label>
-                                        <select
-                                            disabled={fetchedSale.returns?.length > 0}
-                                            className="w-full p-4 bg-slate-50 rounded-2xl border-none font-bold text-slate-800 disabled:opacity-50"
-                                            value={returnType}
-                                            onChange={(e) => setReturnType(e.target.value)}
+                                    <div className="flex items-end">
+                                        <button
+                                            onClick={handleSubmit}
+                                            disabled={returnMutation.isPending || itemsCount === 0 || fetchedSale.returns?.length > 0}
+                                            className={`w-full py-4 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl transition-all transform active:scale-95 ${itemsCount > 0 && !returnMutation.isPending ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-slate-100 text-slate-400 cursor-not-allowed'}`}
                                         >
-                                            <option value="Cash Return">Cash Return (Refund)</option>
-                                            <option value="Adjust in Next Purchase">Adjust in Next Purchase (Credit)</option>
-                                            <option value="Store Credit">Store Credit (Udhar Adjust)</option>
-                                        </select>
+                                            {returnMutation.isPending ? <RefreshCw className="w-5 h-5 animate-spin mx-auto" /> : (isRtl ? 'واپسی مکمل کریں' : 'Process Official Return')}
+                                        </button>
                                     </div>
-                                </div>
-                                <div className="flex items-end">
-                                    <button
-                                        onClick={handleSubmit}
-                                        disabled={returnMutation.isPending || itemsCount === 0 || fetchedSale.returns?.length > 0}
-                                        className={`w-full py-4 rounded-2xl font-black text-xs uppercase tracking-[0.2em] shadow-xl transition-all transform active:scale-95 ${itemsCount > 0 && !returnMutation.isPending ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-slate-100 text-slate-400 cursor-not-allowed'}`}
-                                    >
-                                        {returnMutation.isPending ? <RefreshCw className="w-5 h-5 animate-spin mx-auto" /> : (isRtl ? 'واپسی مکمل کریں' : 'Process Official Return')}
-                                    </button>
                                 </div>
                             </motion.div>
                         ) : (
@@ -481,6 +507,13 @@ const Returns = () => {
                                                     <Printer className="w-4 h-4" />
                                                 </button>
                                                 <button
+                                                    onClick={() => handleStandardPrint(ret)}
+                                                    className="p-2 hover:bg-blue-600 hover:text-white rounded-lg transition-all text-blue-500 font-black text-[9px]"
+                                                    title="Mall Style Credit Note"
+                                                >
+                                                    MALL
+                                                </button>
+                                                <button
                                                     onClick={() => downloadReturnReceipt(ret._id)}
                                                     className="p-2 hover:bg-slate-900 hover:text-white rounded-lg transition-all text-slate-400"
                                                     title="Download PDF"
@@ -505,11 +538,14 @@ const Returns = () => {
                             <h2 className="text-3xl font-black text-slate-900 mb-2">Audit Success</h2>
                             <p className="text-slate-500 font-bold mb-8 italic text-sm">Refund recorded for audit reference.</p>
                             <div className="space-y-4">
-                                <Button onClick={() => handleThermalPrint()} className="w-full py-4 bg-shifa-green hover:bg-green-600 border-none">
-                                    <Printer className="w-5 h-5 mr-1" /> Instant Thermal Receipt
+                                <Button onClick={() => handleThermalPrint()} className="w-full py-4 bg-slate-900 hover:bg-black border-none text-xs font-black">
+                                    <Printer className="w-5 h-5 mr-1" /> PRINT THERMAL RECEIPT
                                 </Button>
-                                <Button onClick={() => downloadReturnReceipt()} className="w-full py-4 bg-slate-100 text-slate-600 hover:bg-slate-200 border-none">
-                                    <Download className="w-5 h-5 mr-1" /> Download Credit Note
+                                <Button onClick={() => handleStandardPrint()} className="w-full py-4 bg-blue-600 hover:bg-blue-700 border-none text-xs font-black">
+                                    <FileText className="w-5 h-5 mr-1" /> PRINT MALL CREDIT NOTE
+                                </Button>
+                                <Button onClick={() => downloadReturnReceipt()} className="w-full py-4 bg-slate-100 text-slate-600 hover:bg-slate-200 border-none text-xs font-bold">
+                                    <Download className="w-5 h-5 mr-1" /> DOWNLOAD PDF
                                 </Button>
                                 <Button onClick={() => setShowPreview(!showPreview)} className="w-full py-4 bg-slate-50 text-slate-400 hover:bg-slate-100 hover:text-slate-600 border-none text-xs">
                                     {showPreview ? 'Hide Preview' : 'Preview Receipt (Debug)'}
@@ -521,170 +557,24 @@ const Returns = () => {
                 )}
             </AnimatePresence>
 
-            <div id="thermal-credit-note" className={`${showPreview ? 'block' : 'hidden'} print:block`}>
-                <div style={{ textAlign: 'center', marginBottom: '2mm' }}>
-                    {store?.logoUrl && store?.receiptSettings?.showLogo && (
-                        <div style={{ marginBottom: '2mm' }}>
-                            <img
-                                src={`${api.defaults.baseURL.replace('/api', '')}${store.logoUrl}`}
-                                alt="logo"
-                                loading="eager"
-                                style={{ width: '25mm', height: 'auto', maxHeight: '15mm', objectFit: 'contain' }}
-                            />
-                        </div>
-                    )}
-                    <h2 style={{ fontSize: '12pt', fontWeight: 'bold', margin: '0 0 1pt 0' }}>{store?.name || 'SHIFA HUB PHARMACY'}</h2>
-                    <p style={{ fontSize: '7.5pt', margin: '0' }}>{store?.address || 'Main Bazar Timergara'}</p>
-                    <p style={{ fontSize: '7.5pt', margin: '0' }}>Phone: {store?.phone || '-'}</p>
-                    <p style={{ fontSize: '7pt', margin: '0', opacity: 0.8 }}>DL: {store?.licenseNumber || 'Pending'} | NTN: {store?.ntn || '-'}</p>
-                    <div style={{ borderBottom: '1px dashed black', margin: '2mm 0' }}></div>
-                    <h3 style={{ fontSize: '9pt', fontWeight: 'bold', margin: '1mm 0' }}>*** RETURN INVOICE ***</h3>
-                </div>
-
-                <div style={{ fontSize: '8.5pt', marginBottom: '4mm' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Return Invoice No:</span>
-                        <span>R-{returnToPrint?._id?.toString().slice(-6).toUpperCase()}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Original Sale Invoice:</span>
-                        <span>S-{returnToPrint?.originalInvoiceNumber}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Date:</span>
-                        <span>{new Date(returnToPrint?.createdAt || Date.now()).toLocaleDateString()}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Time:</span>
-                        <span>{new Date(returnToPrint?.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                    </div>
-                    <div style={{ borderBottom: '1px solid #ddd', margin: '1mm 0' }}></div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Customer Name:</span>
-                        <span>{returnToPrint?.customerName || 'Guest'}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Phone:</span>
-                        <span>{returnToPrint?.customerPhone || '03XX-XXXXXXX'}</span>
-                    </div>
-                    <div style={{ borderBottom: '1px solid #ddd', margin: '1mm 0' }}></div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Handled By:</span>
-                        <span>{returnToPrint?.returnedByStaffName || 'Admin'}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Staff ID:</span>
-                        <span>{returnToPrint?.returnedByEmployeeId || 'OWNER'}</span>
-                    </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                        <span>Role:</span>
-                        <span>{returnToPrint?.returnedByStaffRole || 'Manager'}</span>
-                    </div>
-                </div>
-
-                <table style={{ width: '100%', fontSize: '8pt', borderCollapse: 'collapse', marginBottom: '4mm' }}>
-                    <thead>
-                        <tr style={{ borderBottom: '1px solid black' }}>
-                            <th style={{ textAlign: 'left', padding: '1mm 0' }}>Medicine</th>
-                            <th style={{ textAlign: 'center' }}>Batch</th>
-                            <th style={{ textAlign: 'center' }}>Qty</th>
-                            <th style={{ textAlign: 'right' }}>Total</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {returnToPrint?.items?.map((item, idx) => (
-                            <tr key={idx}>
-                                <td style={{ padding: '1mm 0' }}>
-                                    {item.name}<br />
-                                    <span style={{ fontSize: '7pt', color: '#666' }}>Exp: {item.expiryDate ? new Date(item.expiryDate).toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' }) : '-'}</span>
-                                </td>
-                                <td style={{ textAlign: 'center' }}>{item.batchNumber}</td>
-                                <td style={{ textAlign: 'center' }}>{item.quantity}</td>
-                                <td style={{ textAlign: 'right' }}>{item.subtotal?.toLocaleString()}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-
-                <div style={{ borderTop: '1px dashed black', paddingTop: '2mm' }}>
-                    {/* Financial Summary (Exact User Request) */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginBottom: '1mm' }}>
-                        <span>Sub Total:</span>
-                        <span>{returnToPrint?.items?.reduce((acc, i) => acc + i.subtotal, 0).toLocaleString()}</span>
-                    </div>
-                    {returnToPrint?.originalDiscount > 0 && (
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginBottom: '1mm' }}>
-                            <span>Discount ({returnToPrint?.originalDiscountPercentage?.toFixed(2) || '0.00'}%):</span>
-                            <span>-{((returnToPrint?.items?.reduce((acc, i) => acc + i.subtotal, 0) || 0) * (returnToPrint?.originalDiscountPercentage || 0) / 100).toLocaleString()}</span>
-                        </div>
-                    )}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '9pt', marginBottom: '1mm' }}>
-                        <span>Tax Returned:</span>
-                        <span>0</span>
-                    </div>
-                    <div style={{ borderBottom: '1px solid black', margin: '1mm 0' }}></div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '11pt', fontWeight: 'bold' }}>
-                        <span>Total Return:</span>
-                        <span>PKR {returnToPrint?.calculatedRefundAmount?.toLocaleString()}</span>
-                    </div>
-
-                    {/* New Balance Due calculation for Thermal */}
-                    {(() => {
-                        const prevBalance = Math.max(0, (returnToPrint?.originalTotal || 0) - (returnToPrint?.originalPaidAmount || 0));
-                        const diff = (returnToPrint?.calculatedRefundAmount || 0) - (returnToPrint?.totalRefundAmount || 0);
-                        const newBalance = Math.max(0, prevBalance - diff);
-                        if (newBalance > 0) {
-                            return (
-                                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '10pt', fontWeight: 'bold', color: 'red', marginTop: '2mm' }}>
-                                    <span>New Balance Due:</span>
-                                    <span>PKR {newBalance.toLocaleString()}</span>
-                                </div>
-                            );
-                        }
-                        return null;
-                    })()}
-
-                    {/* Return Mode (Step 8) */}
-                    <div style={{ marginTop: '4mm', fontSize: '8.5pt' }}>
-                        <p style={{ fontWeight: 'bold', marginBottom: '1mm' }}>Return Type:</p>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1mm' }}>
-                            <div>[{returnToPrint?.returnType === 'Cash Return' ? 'X' : ' '}] Cash Returned</div>
-                            <div>[{returnToPrint?.returnType === 'Adjust in Next Purchase' ? 'X' : ' '}] Adjust in Next Purchase</div>
-                            <div>[{returnToPrint?.returnType === 'Store Credit' ? 'X' : ' '}] Store Credit</div>
-                        </div>
-                    </div>
-
-                    {/* Return Reason (Step 9) */}
-                    <div style={{ marginTop: '4mm', fontSize: '8.5pt' }}>
-                        <b>Return Reason:</b> {returnToPrint?.reason || 'Not Specified'}
-                    </div>
-
-                    {/* Footer */}
-                    <div style={{ textAlign: 'center', marginTop: '4mm', fontSize: '7.5pt', borderTop: '0.2mm solid black', paddingTop: '1.5mm' }}>
-                        {store?.receiptSettings?.showFooterMessage && store?.receiptSettings?.footerMessage ? (
-                            <p style={{ margin: '0 0 1mm 0', fontWeight: 'bold', whiteSpace: 'pre-line' }}>{store.receiptSettings.footerMessage}</p>
-                        ) : (
-                            <p style={{ margin: '0 0 1mm 0', fontWeight: 'bold' }}>Thank You for Your Trust</p>
-                        )}
-                        <p style={{ margin: '0', fontSize: '6pt' }}>Powered by ShifaHub</p>
-                    </div>
-                </div>
-            </div>
-            {showScanner && (
-                <BarcodeScanner
-                    onScan={(text) => {
-                        setInvoiceNumber(text.replace('INV-', ''));
-                        // Automatically trigger search
-                        setTimeout(() => {
-                            const btn = document.querySelector('button[type="submit"]');
-                            btn?.click();
-                        }, 100);
-                    }}
-                    onClose={() => setShowScanner(false)}
-                    isRtl={isRtl}
-                />
-            )}
-        </div>
+            {/* Hidden UI sections no longer needed for thermal-print due to iframe usage */}
+            {
+                showScanner && (
+                    <BarcodeScanner
+                        onScan={(text) => {
+                            setInvoiceNumber(text.replace('INV-', ''));
+                            // Automatically trigger search
+                            setTimeout(() => {
+                                const btn = document.querySelector('button[type="submit"]');
+                                btn?.click();
+                            }, 100);
+                        }}
+                        onClose={() => setShowScanner(false)}
+                        isRtl={isRtl}
+                    />
+                )
+            }
+        </div >
     );
 };
 

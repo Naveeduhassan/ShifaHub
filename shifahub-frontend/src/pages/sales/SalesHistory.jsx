@@ -17,6 +17,8 @@ import api from '../../utils/axios';
 import toast from 'react-hot-toast';
 import PermissionGuard from '../../components/shared/PermissionGuard';
 import { PERMISSIONS } from '../../constants/permissions';
+import { printRecord } from '../../utils/receiptGenerator';
+import { printStandardInvoice } from '../../utils/standardInvoiceGenerator';
 
 const SalesHistory = ({ isRtl, onPrint }) => {
     const [searchTerm, setSearchTerm] = useState('');
@@ -26,6 +28,16 @@ const SalesHistory = ({ isRtl, onPrint }) => {
     const [selectedSale, setSelectedSale] = useState(null);
     const [returnItems, setReturnItems] = useState({}); // { batchNumber: quantity }
     const [returnReason, setReturnReason] = useState('');
+    const [returnToPrint, setReturnToPrint] = useState(null);
+
+    // Fetch store info for receipt header
+    const { data: store } = useQuery({
+        queryKey: ['my-store'],
+        queryFn: async () => {
+            const res = await api.get('/store/me');
+            return res.data;
+        }
+    });
 
     const { data, isLoading, refetch } = useQuery({
         queryKey: ['sales-history', page, searchTerm],
@@ -72,11 +84,16 @@ const SalesHistory = ({ isRtl, onPrint }) => {
         }
 
         try {
-            const res = await api.post(`/sale/${selectedSale._id}/return`, {
-                items: itemsToReturn,
-                reason: returnReason
+            const res = await api.post('/return', {
+                invoiceNumber: selectedSale.invoiceNumber,
+                items: itemsToReturn.map(i => ({
+                    ...i,
+                    unitPrice: selectedSale.items.find(si => si.medicineId === i.medicineId && si.batchNumber === i.batchNumber)?.salePrice || 0
+                })),
+                reason: returnReason,
+                returnType: 'Cash Return' // Default for history modal
             });
-            toast.success(`Return Processed Successfully by Staff ID: ${res.data.returnId || 'Unknown'}`);
+            toast.success('Return Processed Successfully');
             setIsReturnModalOpen(false);
             refetch();
         } catch (err) {
@@ -104,6 +121,34 @@ const SalesHistory = ({ isRtl, onPrint }) => {
         } catch (error) {
             toast.error('Could not download the invoice. Please try again.');
         }
+    };
+
+    const handleDownloadReturnPDF = async (returnId) => {
+        if (!returnId) return toast.error('Return ID missing for PDF');
+        try {
+            const response = await api.get(`/return/${returnId}/pdf`, { responseType: 'blob' });
+            const url = window.URL.createObjectURL(new Blob([response.data]));
+            const link = document.createElement('a');
+            link.href = url;
+            link.setAttribute('download', `return-${returnId}.pdf`);
+            document.body.appendChild(link);
+            link.click();
+            link.parentNode.removeChild(link);
+        } catch (error) {
+            toast.error('Could not download return record.');
+        }
+    };
+
+    const handlePrintReturnThermal = (ret) => {
+        if (!ret) return toast.error('No return data');
+        const printData = {
+            ...ret,
+            _id: ret.returnId,
+            originalInvoiceNumber: selectedSale?.invoiceNumber || 'N/A',
+            calculatedRefundAmount: ret.totalRefund,
+            returnedByStaffName: 'Staff'
+        };
+        printRecord(store, printData, 'return');
     };
 
     return (
@@ -210,10 +255,24 @@ const SalesHistory = ({ isRtl, onPrint }) => {
                                                                         </div>
                                                                         {ret.items.map((ri, riIdx) => (
                                                                             <div key={riIdx} className="flex justify-between text-xs text-red-700 mb-1">
-                                                                                <span>{ri.quantity}x {sale.items.find(i => i.medicineId === ri.medicineId)?.name || 'Item'}</span>
-                                                                                <span className="font-bold">- PKR {ri.amount}</span>
+                                                                                <span>{ri.quantity}x {ri.name || sale.items.find(i => i.medicineId === ri.medicineId)?.name || 'Item'}</span>
+                                                                                <span className="font-bold">- PKR {ri.refundAmount?.toLocaleString() || ri.amount?.toLocaleString()}</span>
                                                                             </div>
                                                                         ))}
+                                                                        <div className="flex justify-end gap-2 mt-3 pt-2 border-t border-red-100">
+                                                                            <button
+                                                                                onClick={() => handlePrintReturnThermal(ret)}
+                                                                                className="p-1 px-2 bg-white text-red-500 rounded-lg text-[10px] font-black uppercase flex items-center gap-1 hover:bg-red-500 hover:text-white transition-all"
+                                                                            >
+                                                                                <Printer className="w-3 h-3" /> Receipt
+                                                                            </button>
+                                                                            <button
+                                                                                onClick={() => handleDownloadReturnPDF(ret.returnId)}
+                                                                                className="p-1 px-2 bg-white text-red-500 rounded-lg text-[10px] font-black uppercase flex items-center gap-1 hover:bg-red-500 hover:text-white transition-all"
+                                                                            >
+                                                                                <Download className="w-3 h-3" /> PDF
+                                                                            </button>
+                                                                        </div>
                                                                     </div>
                                                                 ))}
                                                             </div>
@@ -282,14 +341,25 @@ const SalesHistory = ({ isRtl, onPrint }) => {
                                                             </button>
                                                         </PermissionGuard>
 
-                                                        {/* Thermal Print Button */}
-                                                        <button
-                                                            onClick={() => onPrint?.(sale)}
-                                                            className="p-3 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-2xl transition-all"
-                                                            title="Thermal Print"
-                                                        >
-                                                            <Printer className="w-5 h-5" />
-                                                        </button>
+                                                        <div className="flex gap-2">
+                                                            {/* Thermal Print Button */}
+                                                            <button
+                                                                onClick={() => onPrint?.(sale)}
+                                                                className="p-3 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-2xl transition-all"
+                                                                title="Thermal Print"
+                                                            >
+                                                                <Printer className="w-5 h-5" />
+                                                            </button>
+
+                                                            {/* Mall Style Print Button */}
+                                                            <button
+                                                                onClick={() => printStandardInvoice(store, sale, 'sale')}
+                                                                className="px-4 bg-blue-50 hover:bg-blue-600 text-blue-600 hover:text-white rounded-2xl transition-all font-black text-[11px] flex items-center gap-2 border border-blue-100"
+                                                                title="Download/Print Mall Style A4 Invoice"
+                                                            >
+                                                                <FileText className="w-4 h-4" /> MALL INVOICE
+                                                            </button>
+                                                        </div>
 
                                                         <button
                                                             onClick={() => handleDownloadInvoice(sale._id)}
@@ -416,7 +486,9 @@ const SalesHistory = ({ isRtl, onPrint }) => {
                     </div>
                 )}
             </AnimatePresence>
-        </div >
+
+            {/* Hidden thermal UI sections removed in favor of iframe printing */}
+        </div>
     );
 };
 

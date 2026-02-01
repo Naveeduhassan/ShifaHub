@@ -59,6 +59,18 @@ const customerSchema = new mongoose.Schema({
     default: 0,
     min: 0
   },
+  creditLimit: {
+    // Pro Feature: Limit on udhaari
+    type: Number,
+    default: 5000, // Safe default
+  },
+  trustScore: {
+    // Pro Feature: Auto-calculated score (0-100)
+    type: Number,
+    default: 100,
+    min: 0,
+    max: 100
+  },
   paidAmount: {
     // total amount paid by customer
     type: Number,
