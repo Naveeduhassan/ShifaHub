@@ -280,147 +280,104 @@ export const generateReturnPDF = async (req, res) => {
         const drawReceipt = (startY, title) => {
             let y = startY;
 
-            // Header Box
-            doc.rect(30, y, 535, 65).fill('#f8fafc');
+            // Header (Modern Minimalist)
+            doc.fillColor('#000000').font('Helvetica-Bold').fontSize(22).text('SHIFAHUB', 40, y + 10);
+            doc.fontSize(9).font('Helvetica-Bold').text('RETURN CREDIT NOTE', 40, y + 35);
+            
+            doc.font('Helvetica').fillColor('#4a5568').fontSize(8);
+            doc.text(store?.name?.toUpperCase() || '', 40, y + 50);
+            doc.text(`${store?.address || ''}`, 40, y + 60, { width: 250 });
+            doc.text(`TEL: ${store?.phone || ''} | DL: ${store?.licenseNumber || ''}`, 40, y + 70);
 
-            // Add Logo if exists
-            if (store?.receiptSettings?.showLogo && store?.logoUrl) {
-                try {
-                    const logoPath = path.join(process.cwd(), store.logoUrl);
-                    doc.image(logoPath, 40, y + 10, { height: 45 });
-                    doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 100, y + 10);
-                    doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || ''}`, 100, y + 30);
-                    doc.text(`Phone: ${store?.phone || ''} | GST: ${store?.gstNumber || ''} | NTN: ${store?.ntn || ''}`, 100, y + 42);
-                } catch (logoErr) {
-                    // Fallback if logo fails
-                    doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
-                    doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || ''}`, 40, y + 30);
-                    doc.text(`Phone: ${store?.phone || ''} | NTN/License: ${store?.licenseNumber || 'Pending'}`, 40, y + 42);
-                }
-            } else {
-                doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
-                doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || ''}`, 40, y + 30);
-                doc.text(`Phone: ${store?.phone || ''} | GST: ${store?.gstNumber || ''} | NTN/License: ${store?.licenseNumber || 'Pending'}`, 40, y + 42);
-            }
+            // Title Tag (Right Side)
+            doc.fillColor('#ef4444').font('Helvetica-Bold').fontSize(14).text(title.toUpperCase(), 400, y + 10, { width: 150, align: 'right' });
+            doc.fontSize(9).fillColor('#4a5568').text(`RET-NO: R-${returnRecord._id.toString().slice(-6).toUpperCase()}`, 400, y + 30, { width: 150, align: 'right' });
+            doc.text(`DATE: ${new Date(returnRecord.createdAt).toLocaleDateString('en-GB')}`, 400, y + 42, { width: 150, align: 'right' });
 
-            doc.font('Helvetica-Bold').fontSize(12).fillColor('#ef4444').text('*** RETURN INVOICE ***', 400, y + 10, { width: 150, align: 'right' });
-            doc.fontSize(10).fillColor('#64748b').text(title, 400, y + 25, { width: 150, align: 'right' });
-            y += 80;
+            // Header Line
+            doc.moveTo(30, y + 85).lineTo(565, y + 85).lineWidth(0.5).stroke('#000000');
+            y += 100;
 
             // Info Grid
             const col1 = 40;
             const col2 = 220;
             const col3 = 400;
 
-            doc.fontSize(8).fillColor('#94a3b8').font('Helvetica-Bold');
-            doc.text('BILL DETAILS', col1, y);
-            doc.text('CUSTOMER DETAILS', col2, y);
-            doc.text('STAFF DETAILS', col3, y);
+            doc.fontSize(8).fillColor('#000000').font('Helvetica-Bold');
+            doc.text('ORIGINAL BILL', col1, y);
+            doc.text('CUSTOMER', col2, y);
+            doc.text('STAFF', col3, y);
 
             y += 12;
-            doc.fontSize(9).fillColor('#1e293b').font('Helvetica');
-            doc.text(`Return Invoice No: R-${returnRecord._id.toString().slice(-6).toUpperCase()}`, col1, y);
-            doc.text(`Original Sale Invoice: S-${returnRecord.originalInvoiceNumber}`, col1, y + 12);
-            doc.text(`Date: ${new Date(returnRecord.createdAt).toLocaleDateString()}`, col1, y + 24);
-            doc.text(`Time: ${new Date(returnRecord.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, col1, y + 36);
+            doc.fontSize(9).fillColor('#4a5568').font('Helvetica');
+            doc.text(`INV-NO: S-${returnRecord.originalInvoiceNumber}`, col1, y);
+            doc.text(`MODE: ${returnRecord.returnType}`, col1, y + 12);
 
-            doc.text(`Name: ${returnRecord.customerName || 'Guest'}`, col2, y);
-            doc.text(`Phone: ${returnRecord.originalSaleId?.customerPhone || '03XX-XXXXXXX'}`, col2, y + 12);
-            doc.text(`Return Mode: ${returnRecord.returnType}`, col2, y + 24);
+            doc.text(returnRecord.customerName?.toUpperCase() || 'GUEST', col2, y);
+            doc.text(returnRecord.originalSaleId?.customerPhone || '', col2, y + 12);
 
-            const staffName = returnRecord.returnedByStaffName || returnRecord.returnedByStaffId?.name || 'Admin';
-            const staffRole = returnRecord.returnedByStaffRole || 'Manager';
-            doc.text(`Handled By: ${staffName}`, col3, y);
-            doc.text(`Staff ID: ${returnRecord.returnedByEmployeeId || 'OWNER'}`, col3, y + 12);
-            doc.text(`Role: ${staffRole}`, col3, y + 24);
+            const staffName = returnRecord.returnedByStaffName || 'ADMIN';
+            doc.text(staffName.toUpperCase(), col3, y);
+            doc.text(`ID: ${returnRecord.returnedByEmployeeId || 'OWNER'}`, col3, y + 12);
 
-            y += 55;
+            y += 45;
 
-            // Items Table
-            doc.rect(30, y, 535, 20).fill('#1e293b');
-            doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(8);
-            doc.text('MEDICINE', 40, y + 6);
+            // Items Table Header
+            doc.rect(30, y, 535, 20).fill('#f8fafc');
+            doc.fillColor('#000000').font('Helvetica-Bold').fontSize(8);
+            doc.text('MEDICINE DESCRIPTION', 40, y + 6);
             doc.text('BATCH', 200, y + 6);
             doc.text('EXPIRY', 270, y + 6);
             doc.text('QTY', 340, y + 6, { width: 30, align: 'center' });
             doc.text('RATE', 380, y + 6, { width: 60, align: 'right' });
             doc.text('TOTAL', 450, y + 6, { width: 100, align: 'right' });
 
-            y += 25;
-            doc.fillColor('#1e293b').font('Helvetica').fontSize(9);
+            doc.moveTo(30, y + 20).lineTo(565, y + 20).lineWidth(0.5).stroke('#000000');
+            
+            y += 28;
+            doc.fillColor('#4a5568').font('Helvetica').fontSize(9);
             returnRecord.items.forEach((item, i) => {
-                if (i > 0) doc.moveTo(35, y - 2).lineTo(560, y - 2).strokeColor('#f1f5f9').stroke();
-
-                doc.text(item.name, 40, y, { width: 155 });
+                doc.fillColor('#000000').text(item.name.toUpperCase(), 40, y, { width: 155 });
+                doc.fillColor('#4a5568');
                 doc.text(item.batchNumber, 200, y);
                 doc.text(item.expiryDate ? new Date(item.expiryDate).toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' }) : '-', 270, y);
                 doc.text(item.quantity.toString(), 340, y, { width: 30, align: 'center' });
                 doc.text(item.unitPrice.toLocaleString(), 380, y, { width: 60, align: 'right' });
                 doc.text(item.subtotal.toLocaleString(), 450, y, { width: 100, align: 'right' });
-                y += 18;
+                
+                doc.moveTo(30, y + 15).lineTo(565, y + 15).lineWidth(0.1).stroke('#e2e8f0');
+                y += 22;
             });
 
-            // Financial Summary (Step 7)
-            y += 5;
-            doc.moveTo(350, y).lineTo(560, y).strokeColor('#1e293b').stroke();
+            // Financial Summary
             y += 10;
-
             const drawSummaryRow = (label, value, isBold = false) => {
-                if (isBold) doc.font('Helvetica-Bold');
-                else doc.font('Helvetica');
+                doc.fillColor(isBold ? '#000000' : '#4a5568');
+                if (isBold) doc.font('Helvetica-Bold'); else doc.font('Helvetica');
                 doc.text(label, 350, y, { width: 120, align: 'right' });
                 doc.text(value, 480, y, { width: 80, align: 'right' });
-                y += 15;
+                y += 16;
             };
 
             const grossReturn = returnRecord.items.reduce((acc, i) => acc + i.subtotal, 0);
-            drawSummaryRow('Sub Total:', grossReturn.toLocaleString());
-
-            if (returnRecord.totalGstRefunded > 0) drawSummaryRow('GST Recovered:', returnRecord.totalGstRefunded.toLocaleString());
-            if (returnRecord.totalAdvanceTaxRefunded > 0) drawSummaryRow('Adv Tax Rec:', returnRecord.totalAdvanceTaxRefunded.toLocaleString());
-            if (returnRecord.totalSaleTaxRefunded > 0) drawSummaryRow('Sale Tax Rec:', returnRecord.totalSaleTaxRefunded.toLocaleString());
-            if (returnRecord.totalTaxRefunded > 0 && !returnRecord.totalGstRefunded && !returnRecord.totalAdvanceTaxRefunded && !returnRecord.totalSaleTaxRefunded) {
-                drawSummaryRow('Tax Recovery:', returnRecord.totalTaxRefunded.toLocaleString());
-            }
-            if (returnRecord.totalTaxRefunded > 0 && !returnRecord.totalGstRefunded) {
-                drawSummaryRow('GST (0%):', '0.00');
-            }
-
+            drawSummaryRow('GROSS RETURN', grossReturn.toLocaleString());
+            if (returnRecord.totalTaxRefunded > 0) drawSummaryRow('TAX RECOVERY', returnRecord.totalTaxRefunded.toLocaleString());
             if (returnRecord.originalDiscount > 0) {
-                const perc = returnRecord.originalDiscountPercentage?.toFixed(2) || '0.00';
                 const discAmt = (grossReturn * returnRecord.originalDiscountPercentage / 100);
-                drawSummaryRow(`Discount (${perc}%):`, `-${discAmt.toLocaleString()}`);
+                drawSummaryRow('DISC ADJUSTMENT', `-${discAmt.toLocaleString()}`);
             }
 
-            drawSummaryRow('Total Return:', `PKR ${returnRecord.calculatedRefundAmount?.toLocaleString()}`, true);
+            doc.moveTo(350, y).lineTo(565, y).lineWidth(0.5).stroke('#000000');
+            y += 8;
+            drawSummaryRow('REFUND VALUE', `PKR ${returnRecord.calculatedRefundAmount?.toLocaleString()}`, true);
 
-            // New Balance Integration
-            const prevBalance = Math.max(0, (returnRecord.originalTotal || 0) - (returnRecord.originalPaidAmount || 0));
-            const diff = (returnRecord.calculatedRefundAmount || 0) - (returnRecord.totalRefundAmount || 0);
-            const newBalance = Math.max(0, prevBalance - diff);
+            y += 20;
+            doc.fontSize(8).fillColor('#000000').font('Helvetica-Bold').text('RETURN REASON:', 40, y);
+            doc.font('Helvetica').fillColor('#4a5568').text(returnRecord.reason?.toUpperCase() || 'NOT SPECIFIED', 140, y, { width: 250 });
 
-            y += 5;
-            drawSummaryRow('Original Bill Total:', `${(returnRecord.originalTotal || 0).toLocaleString()}`);
-            drawSummaryRow('Original Paid:', `${(returnRecord.originalPaidAmount || 0).toLocaleString()}`);
-
-            y += 2;
-            doc.rect(340, y, 225, 20).fill('#f1f5f9');
-            doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(9).text('NEW BALANCE DUE:', 350, y + 5);
-            doc.text(`PKR ${newBalance.toLocaleString()}`, 480, y + 5, { width: 80, align: 'right' });
-
-            y += 30;
-
-            // Return Mode & Reason (Step 8 & 9)
-            doc.fontSize(8).fillColor('#64748b').font('Helvetica-Bold').text('RETURN MODE:', 40, y);
-            doc.text('RETURN REASON:', 220, y);
-            y += 12;
-            doc.fontSize(9).fillColor('#1e293b').font('Helvetica').text(`[X] ${returnRecord.returnType}`, 40, y);
-            doc.text(returnRecord.reason || 'Not Specified', 220, y, { width: 300 });
-
-            // Footer (Step 11)
-            y += 10;
-            doc.fontSize(8).fillColor('#64748b').text('Thank You for Trusting Us', 400, y - 5, { width: 160, align: 'right' });
-            doc.font('Helvetica-Bold').text('Software Powered by ShifaHub', 400, y + 5, { width: 160, align: 'right' });
+            // Footer
+            doc.fillColor('#94a3b8').font('Helvetica').fontSize(7).text('SHIFAHUB DIGITAL RETURN SYSTEM | DATA RECONCILIATION GUARANTEED', 40, 782, { align: 'center', width: 515 });
+            doc.fillColor('#cbd5e1').fontSize(5.5).text('SOFTWARE BY : NH TECHLABS', 40, 790, { align: 'center', width: 515 });
 
             return y + 25;
         };
@@ -429,10 +386,10 @@ export const generateReturnPDF = async (req, res) => {
         drawReceipt(30, 'CUSTOMER COPY');
 
         // Perforation Line
-        doc.moveTo(30, 410).lineTo(565, 410).dash(5, { space: 5 }).strokeColor('#cbd5e1').stroke();
+        doc.moveTo(30, 410).lineTo(565, 410).dash(5, { space: 5 }).strokeColor('#e2e8f0').stroke();
 
         // Draw Copy 2 (Store)
-        drawReceipt(430, 'STORE RECORD COPY');
+        drawReceipt(430, 'STORE COPY');
 
         doc.end();
     } catch (err) {

@@ -16,6 +16,7 @@ import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import ContextualHelp from '../../components/help/ContextualHelp';
 
 const InventoryReports = () => {
     const { t } = useTranslation();
@@ -180,6 +181,7 @@ const InventoryReports = () => {
                     <h1 className="text-3xl font-black text-slate-900 flex items-center gap-3">
                         <FileBarChart className="text-shifa-blue w-8 h-8" />
                         Inventory Reports
+                        <ContextualHelp articleId="Understanding Inventory Reports" />
                     </h1>
                     <p className="text-slate-500 font-medium">Generate comprehensive inventory and purchase reports</p>
                 </div>

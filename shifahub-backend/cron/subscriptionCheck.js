@@ -7,6 +7,7 @@ import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 import { sendEmail, getTemplate } from '../services/emailService.js';
 import { createNotification } from '../services/notificationService.js';
+import moment from 'moment';
 
 let jobStarted = false;
 
@@ -21,33 +22,42 @@ const runSubscriptionCheck = async () => {
   try {
     const now = new Date();
 
-    // 1. FIND SUBSCRIPTIONS EXPIRING IN 7 DAYS → Send warning
-    const expiringIn7Days = await Subscription.find({
-      status: 'active',
-      endDate: {
-        $gte: new Date(now.getTime() + 6 * 24 * 60 * 60 * 1000),
-        $lt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-      }
-    }).populate('storeId');
+    // 1. FIND SUBSCRIPTIONS EXPIRING IN 7, 3, or 1 DAYS → Send warnings
+    const relevantDays = [7, 3, 1];
+    for (const days of relevantDays) {
+      const dayStart = new Date(now.getTime() + (days - 1) * 24 * 60 * 60 * 1000);
+      const dayEnd = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
 
-    for (const sub of expiringIn7Days) {
-      const existing = await Notification.findOne({
-        storeId: sub.storeId._id,
-        type: 'subscription-expiring',
-        message: { $regex: '7 دن' },
-        createdAt: { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) }
-      });
+      const expiringInDays = await Subscription.find({
+        status: 'active',
+        endDate: { $gte: dayStart, $lt: dayEnd }
+      }).populate('storeId');
 
-      if (!existing) {
-        await createNotification({
-          storeId: sub.storeId._id,
-          recipientId: sub.storeId.ownerId,
+      for (const sub of expiringInDays) {
+        const store = sub.storeId;
+        if (!store) continue;
+
+        const existing = await Notification.findOne({
+          storeId: store._id,
           type: 'subscription-expiring',
-          title: 'سبسکرپشن الرٹ',
-          message: 'آپ کی سبسکرپشن 7 دن میں ختم ہو جائے گی۔ براہ کرم بروقت تجدید کریں۔',
-          actionUrl: '/subscription',
-          severity: 'warning'
+          message: { $regex: `${days} (دن|day)` },
+          createdAt: { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) }
         });
+
+        if (!existing) {
+          await createNotification({
+            storeId: store._id,
+            recipientId: store.ownerId,
+            type: 'subscription-expiring',
+            title: store.language === 'ur' ? 'سبسکرپشن الرٹ' : 'Subscription Alert',
+            message: store.language === 'ur'
+              ? `آپ کی سبسکرپشن ${days} دن میں ختم ہو جائے گی۔ براہ کرم بروقت تجدید کریں۔`
+              : `Your subscription will expire in ${days} days. Please renew on time.`,
+            actionUrl: '/subscription',
+            severity: days === 1 ? 'critical' : 'warning',
+            lang: 'both'
+          });
+        }
       }
     }
 
@@ -58,8 +68,9 @@ const runSubscriptionCheck = async () => {
     }).populate('storeId');
 
     for (const sub of expiringToday) {
+      const store = sub.storeId;
       const existingToday = await Notification.findOne({
-        storeId: sub.storeId._id,
+        storeId: store._id,
         type: 'subscription-expiring',
         message: { $regex: 'آج' },
         createdAt: { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) }
@@ -67,13 +78,14 @@ const runSubscriptionCheck = async () => {
 
       if (!existingToday) {
         await createNotification({
-          storeId: sub.storeId._id,
-          recipientId: sub.storeId.ownerId,
+          storeId: store._id,
+          recipientId: store.ownerId,
           type: 'subscription-expiring',
-          title: 'سبسکرپشن ختم ہونے والی ہے',
-          message: 'آپ کی سبسکرپشن آج ختم ہو رہی ہے۔ براہ کرم اپ گریڈ کریں۔',
+          title: store.language === 'ur' ? 'سبسکرپشن ختم ہونے والی ہے' : 'Subscription Expiring Today',
+          message: 'Your subscription is expiring today. Please subscribe to continue services. | آپ کی سبسکرپشن آج ختم ہو رہی ہے۔ براہ کرم اپ گریڈ کریں۔',
           actionUrl: '/subscription',
-          severity: 'warning'
+          severity: 'warning',
+          lang: 'both'
         });
       }
     }
@@ -82,9 +94,10 @@ const runSubscriptionCheck = async () => {
     const expiredSubs = await Subscription.find({
       status: 'active',
       endDate: { $lt: now }
-    });
+    }).populate('storeId');
 
     for (const sub of expiredSubs) {
+      const store = sub.storeId;
       const graceEnd = new Date(sub.endDate);
       graceEnd.setDate(graceEnd.getDate() + sub.gracePeriodDays);
 
@@ -97,15 +110,18 @@ const runSubscriptionCheck = async () => {
         gracePeriodEndDate: graceEnd
       });
 
-      const store = await Store.findById(sub.storeId);
       await createNotification({
-        storeId: sub.storeId,
+        storeId: store._id,
         recipientId: store.ownerId,
         type: 'grace-period-started',
-        title: 'گریس پیریڈ شروع ہو گئی ہے',
-        message: `آپ کی سبسکرپشن ختم ہو گئی ہے۔ آپ کے پاس ${sub.gracePeriodDays} دن ہیں۔`,
+        title: store.language === 'ur' ? 'گریس پیریڈ شروع ہو گئی ہے' : 'Grace Period Started',
+        message: `Your subscription has expired. You have a ${sub.gracePeriodDays}-day grace period to renew. | آپ کی سبسکرپشن ختم ہو گئی ہے۔ آپ کے پاس ${sub.gracePeriodDays} دن ہیں۔`,
         actionUrl: '/subscription',
-        severity: 'warning'
+        severity: 'warning',
+        forceEmail: true,
+        lang: 'both',
+        gracePeriodDays: sub.gracePeriodDays,
+        deadline: moment(graceEnd).format('DD MMM YYYY')
       });
     }
 
@@ -133,13 +149,43 @@ const runSubscriptionCheck = async () => {
         await createNotification({
           storeId: store._id,
           recipientId: store.ownerId,
-          type: 'trial-ended',
-          title: 'ٹرائل ختم ہو گیا ہے',
-          message: 'آپ کا 30 دن کا مفت ٹرائل ختم ہو گیا ہے۔ براہ کرم خدمات جاری رکھنے کے لیے سبسکرائب کریں۔',
+          type: 'subscription-blocked',
+          title: store.language === 'ur' ? 'ٹرائل ختم ہو گیا ہے' : 'Trial Ended',
+          message: `Your 30-day free trial has ended. Please subscribe to keep your account active. | آپ کا 30 دن کا مفت ٹرائل ختم ہو گیا ہے۔ براہ کرم خدمات جاری رکھنے کے لیے سبسکرائب کریں۔`,
           actionUrl: '/subscription',
-          severity: 'critical'
+          severity: 'critical',
+          forceEmail: true,
+          lang: 'both'
         });
       }
+    }
+
+    // 5. MOVE FROM GRACE PERIOD TO BLOCKED
+    const graceExpiredSubs = await Subscription.find({
+      status: 'grace_period',
+      gracePeriodEndDate: { $lt: now }
+    }).populate('storeId');
+
+    for (const sub of graceExpiredSubs) {
+      sub.status = 'blocked';
+      await sub.save();
+
+      await Store.findByIdAndUpdate(sub.storeId, {
+        subscriptionStatus: 'blocked',
+        isBlocked: true
+      });
+
+      await createNotification({
+        storeId: sub.storeId._id,
+        recipientId: sub.storeId.ownerId,
+        type: 'subscription-blocked',
+        title: sub.storeId.language === 'ur' ? 'اکاؤنٹ معطل کر دیا گیا ہے' : 'Account Suspended',
+        message: 'Your grace period has ended. Please renew your subscription to reactivate your store. | آپ کی رعایت کی مدت ختم ہو گئی ہے۔ اپنے اسٹور کو دوبارہ فعال کرنے کے لیے دوبارہ سبسکرائب کریں۔',
+        actionUrl: '/subscription',
+        severity: 'critical',
+        forceEmail: true,
+        lang: 'both'
+      });
     }
 
     console.log('✅ Subscription check logic completed');
@@ -158,18 +204,27 @@ const createTrialReminder = async (store, daysLeft) => {
   });
 
   if (!existing) {
-    const message = daysLeft === 7
+    const enMsg = daysLeft === 7
+      ? `Your free trial will end in 7 days. Now is the perfect time to choose your favorite plan!`
+      : `Only 3 days left! Your trial is about to end. Upgrade today to keep your services running.`;
+
+    const urMsg = daysLeft === 7
       ? `آپ کا مفت ٹرائل 7 دن میں ختم ہو جائے گا۔ اب وقت ہے کہ آپ اپنے پسندیدہ پلان کا انتخاب کریں!`
       : `صرف 3 دن باقی! آپ کا ٹرائل ختم ہونے والا ہے۔ اپنی خدمات جاری رکھنے کے لیے آج ہی اپ گریڈ کریں۔`;
+
+    const message = `${enMsg} | ${urMsg}`;
 
     await createNotification({
       storeId: store._id,
       recipientId: store.ownerId,
       type: 'trial-reminder',
-      title: 'ٹرائل ریمائنڈر',
+      title: store.language === 'ur' ? 'ٹرائل ریمائنڈر' : 'Trial Reminder',
       message,
       actionUrl: '/subscription',
-      severity: 'warning'
+      severity: 'warning',
+      forceEmail: true,
+      lang: 'both',
+      daysLeft
     });
   }
 };

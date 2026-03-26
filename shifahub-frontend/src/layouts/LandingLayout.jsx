@@ -42,7 +42,8 @@ const LandingLayout = () => {
                             whileHover={{ rotate: 5, scale: 1.05 }}
                             className="w-12 h-12 bg-shifa-gradient rounded-2xl flex items-center justify-center shadow-xl shadow-shifa-blue/20"
                         >
-                            <img src={logo} alt="ShifaHub" className="w-full h-full object-cover rounded-2xl" />
+                            <img src={logo} alt="ShifaHub Logo" loading="lazy" className="w-9 h-9 rounded-xl shadow-lg" />
+
                         </motion.div>
                         <div className="flex flex-col">
                             <span className="text-2xl font-black text-slate-900 tracking-tighter group-hover:text-shifa-blue transition-colors leading-none">

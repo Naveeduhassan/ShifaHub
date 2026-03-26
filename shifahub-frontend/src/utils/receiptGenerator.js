@@ -43,126 +43,117 @@ export const generateReceiptHtml = (store, record, type = 'sale') => {
                     margin: 0;
                     padding: 4mm;
                     background: white;
-                    font-family: 'Inter', 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+                    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
                     font-size: 9pt;
-                    color: black;
-                    width: 72mm; /* Standard Thermal Width */
+                    color: #1a202c;
+                    width: 72mm;
                 }
                 .text-center { text-align: center; }
-                .bold { font-weight: bold; }
+                .bold { font-weight: 700; }
                 .flex { display: flex; justify-content: space-between; }
-                .border-b { border-bottom: 0.1mm solid #eee; margin: 1mm 0; }
-                .dashed { border-bottom: 1px dashed black; margin: 2mm 0; }
+                .border-subtle { border-bottom: 0.1mm solid #edf2f7; margin: 1.5mm 0; }
+                .separator { border-bottom: 0.2mm solid #1a202c; margin: 3mm 0; }
                 table { width: 100%; border-collapse: collapse; margin-top: 2mm; }
-                th { text-align: left; border-bottom: 1px solid black; padding-bottom: 1mm; font-size: 8pt; }
-                td { padding: 1mm 0; vertical-align: top; }
-                .footer { text-align: center; margin-top: 4mm; font-size: 8pt; border-top: 0.2mm solid black; padding-top: 2mm; }
-                .brand { font-size: 6pt; opacity: 0.5; margin-top: 1mm; }
+                th { text-align: left; border-bottom: 0.3mm solid #1a202c; padding-bottom: 1.5mm; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.05em; }
+                td { padding: 1.5mm 0; vertical-align: top; border-bottom: 0.1mm solid #f7fafc; }
+                .footer { text-align: center; margin-top: 6mm; font-size: 8pt; border-top: 0.3mm solid #1a202c; padding-top: 3mm; color: #4a5568; }
+                .brand { font-size: 6.5pt; opacity: 0.4; margin-top: 2mm; font-weight: 500; }
+                .brand-developer { font-size: 5.5pt; opacity: 0.3; margin-top: 1mm; font-weight: 400; text-transform: uppercase; letter-spacing: 0.05em; }
+                .meta-text { font-size: 7.5pt; color: #718096; }
             </style>
         </head>
         <body>
             <div class="text-center">
-                ${store?.receiptSettings?.showLogo && logoSrc ? `<img src="${logoSrc}" style="width: 25mm; height: auto; max-height: 15mm; object-fit: contain; margin-bottom: 2mm;" />` : ''}
-                <h2 style="font-size: 11pt; font-weight: 800; margin: 0;">${store?.name || 'SHIFA HUB PHARMACY'}</h2>
-                <p style="font-size: 7.5pt; margin: 1mm 0;">${store?.address || ''}</p>
-                <p style="font-size: 7.5pt; margin: 0;">Ph: ${store?.phone || ''}</p>
-                ${store?.licenseNumber ? `<p style="font-size: 7pt; margin: 0; opacity: 0.7;">DL: ${store.licenseNumber}</p>` : ''}
-                ${store?.gstNumber ? `<p style="font-size: 7pt; margin: 0; opacity: 0.7;">GST: ${store.gstNumber}</p>` : ''}
-                ${store?.ntn ? `<p style="font-size: 7pt; margin: 0; opacity: 0.7;">NTN: ${store.ntn}</p>` : ''}
-                <div class="dashed"></div>
-                <h3 style="font-size: 9pt; font-weight: 800; margin: 1mm 0;">${isReturn ? '*** RETURN INVOICE ***' : '*** SALE INVOICE ***'}</h3>
+                ${store?.receiptSettings?.showLogo && logoSrc ? `<img src="${logoSrc}" style="width: 22mm; height: auto; max-height: 12mm; object-fit: contain; margin-bottom: 3mm; filter: grayscale(100%);" />` : ''}
+                <h2 style="font-size: 12pt; font-weight: 900; margin: 0; letter-spacing: -0.02em;">${store?.name?.toUpperCase() || 'SHIFA HUB'}</h2>
+                <p class="meta-text" style="margin: 1.5mm 0;">${store?.address || ''}</p>
+                <p class="meta-text" style="margin: 0;">Ph: ${store?.phone || ''}</p>
+                <div style="margin-top: 1mm; display: flex; justify-content: center; gap: 3mm;">
+                    ${store?.licenseNumber ? `<span class="meta-text" style="font-size: 6.5pt;">DL: ${store.licenseNumber}</span>` : ''}
+                    ${store?.gstNumber ? `<span class="meta-text" style="font-size: 6.5pt;">GST: ${store.gstNumber}</span>` : ''}
+                </div>
+                <div class="separator"></div>
+                <h3 style="font-size: 9pt; font-weight: 800; margin: 1mm 0; letter-spacing: 0.1em;">${isReturn ? 'RETURN INVOICE' : 'SALE INVOICE'}</h3>
             </div>
 
-            <div style="font-size: 8pt; line-height: 1.4; margin-top: 2mm;">
-                <div class="flex"><span>Inv No: ${invNo}</span> <span>Date: ${date.toLocaleDateString()}</span></div>
-                <div class="flex"><span>Time: ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> <span>Role: ${record.createdBy ? 'Staff' : 'Admin'}</span></div>
-                <div class="border-b"></div>
-                ${type === 'return' && record.originalInvoiceNumber ? `<div class="flex"><span>Orig Inv:</span> <span>${record.originalInvoiceNumber}</span></div>` : ''}
-                <div class="flex"><b>Customer:</b> <span>${record.customerName || 'Guest'}</span></div>
-                <div class="flex"><span>Served By:</span> <span style="font-size: 7.5pt;">${record.returnedByEmployeeId ? `${record.returnedByStaffName} (${record.returnedByEmployeeId})` : (record.salesmanEmployeeId || record.salesmanName || record.returnedByStaffName || 'Pharmacist')}</span></div>
+            <div style="font-size: 8pt; line-height: 1.5; margin-top: 3mm;">
+                <div class="flex"><span>INV NO: <span class="bold">${invNo}</span></span> <span>DATE: ${date.toLocaleDateString()}</span></div>
+                <div class="flex"><span>TIME: ${date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span> <span>CUST: ${record.customerName || 'GUEST'}</span></div>
+                <div class="border-subtle"></div>
+                ${type === 'return' && record.originalInvoiceNumber ? `<div class="flex"><span>ORIG INV:</span> <span>${record.originalInvoiceNumber}</span></div>` : ''}
+                <div class="flex"><span>SERVED BY:</span> <span style="font-size: 7.5pt;">${record.returnedByEmployeeId ? `${record.returnedByStaffName}` : (record.salesmanName || 'PHARMACIST')}</span></div>
             </div>
 
             <table>
                 <thead>
                     <tr>
-                        <th style="width: 50%;">Medicine</th>
-                        <th style="text-align: center;">Qty</th>
-                        <th style="text-align: right;">Total</th>
+                        <th style="width: 55%;">ITEM</th>
+                        <th style="text-align: center; width: 15%;">QTY</th>
+                        <th style="text-align: right; width: 30%;">TOTAL</th>
                     </tr>
                 </thead>
                 <tbody>
                     ${items.map(item => `
                     <tr>
-                        <td style="font-size: 7.5pt; padding-bottom: 2mm;">
-                            <div class="bold">${item.name}</div>
-                            <div style="font-size: 6.5pt; color: #444;">
-                                B: ${item.batchNumber || 'N/A'} | Ex: ${item.expiry ? new Date(item.expiry).toLocaleDateString([], { month: '2-digit', year: '2-digit' }) : '--'}
+                        <td style="padding-bottom: 2mm;">
+                            <div class="bold" style="font-size: 8.5pt;">${item.name}</div>
+                            <div style="font-size: 6.5pt; color: #718096; margin-top: 0.5mm;">
+                                BATCH: ${item.batchNumber || 'N/A'} | EXP: ${item.expiry ? new Date(item.expiry).toLocaleDateString([], { month: '2-digit', year: '2-digit' }) : '--'}
                             </div>
-                            ${(item.gstAmount > 0 || item.advanceTaxAmount > 0 || item.saleTaxAmount > 0) ? `
-                            <div style="font-size: 6pt; opacity: 0.7;">
-                                Tax: ${((item.gstAmount || 0) + (item.advanceTaxAmount || 0) + (item.saleTaxAmount || 0)).toFixed(1)} 
-                                (G:${item.gstRate || 0}%, A:${item.advanceTaxRate || 0}%, S:${item.saleTaxRate || 0}%)
-                            </div>` : ''}
                         </td>
-                        <td style="text-align: center; font-size: 8pt;">${item.quantity}</td>
-                        <td style="text-align: right; font-size: 8pt;">${(item.total || item.subtotal || (item.salePrice * item.quantity))?.toLocaleString()}</td>
+                        <td style="text-align: center; font-size: 8.5pt; font-weight: 600;">${item.quantity}</td>
+                        <td style="text-align: right; font-size: 8.5pt; font-weight: 700;">${(item.total || item.subtotal || (item.salePrice * item.quantity))?.toLocaleString()}</td>
                     </tr>`).join('')}
                 </tbody>
             </table>
 
-            <div style="border-top: 0.5mm solid black; margin-top: 2mm; padding-top: 1mm;">
-                <div class="flex" style="font-size: 8pt; opacity: 0.8;">
-                    <span>Sub Total:</span>
+            <div style="margin-top: 4mm; border-top: 0.2mm solid #1a202c; padding-top: 2mm;">
+                <div class="flex" style="font-size: 8pt; color: #4a5568;">
+                    <span>SUBTOTAL</span>
                     <span>${subtotal?.toLocaleString()}</span>
                 </div>
                 
                 ${(record.discountAmount > 0 || record.originalDiscount > 0) ? `
-                <div class="flex" style="font-size: 8pt; color: #d00;">
-                    <span>${discountLabel}:</span>
+                <div class="flex" style="font-size: 8pt; font-weight: 600;">
+                    <span>${discountLabel.toUpperCase()}</span>
                     <span>-${(record.discountAmount || record.originalDiscount)?.toLocaleString()}</span>
                 </div>` : ''}
 
-                ${(record.gstAmount > 0 || record.totalGstRefunded > 0) ? `<div class="flex" style="font-size: 7.5pt; opacity: 0.7;"><span>GST ${isReturn ? 'Recovered' : 'Total'}:</span><span>${(record.gstAmount || record.totalGstRefunded).toLocaleString()}</span></div>` : ((record.taxAmount > 0 || record.totalTaxRefunded > 0) ? `<div class="flex" style="font-size: 7.5pt; opacity: 0.7;"><span>GST (0%):</span><span>0.00</span></div>` : '')}
-                ${(record.advanceTaxAmount > 0 || record.totalAdvanceTaxRefunded > 0) ? `<div class="flex" style="font-size: 7.5pt; opacity: 0.7;"><span>Adv Tax ${isReturn ? 'Rec' : 'Total'}:</span><span>${(record.advanceTaxAmount || record.totalAdvanceTaxRefunded).toLocaleString()}</span></div>` : ''}
-                ${(record.saleTaxAmount > 0 || record.totalSaleTaxRefunded > 0) ? `<div class="flex" style="font-size: 7.5pt; opacity: 0.7;"><span>Sale Tax ${isReturn ? 'Rec' : 'Total'}:</span><span>${(record.saleTaxAmount || record.totalSaleTaxRefunded).toLocaleString()}</span></div>` : ''}
-                ${((record.taxAmount > 0 || record.totalTaxRefunded > 0) && !(record.gstAmount || record.totalGstRefunded) && !(record.advanceTaxAmount || record.totalAdvanceTaxRefunded) && !(record.saleTaxAmount || record.totalSaleTaxRefunded)) ? `<div class="flex" style="font-size: 7.5pt; opacity: 0.7;"><span>Tax ${isReturn ? 'Recovery' : 'Total'}:</span><span>${(record.taxAmount || record.totalTaxRefunded).toLocaleString()}</span></div>` : ''}
-
-                ${isReturn && (record.totalTaxRefunded > 0) ? `
-                <div class="flex" style="font-size: 8pt; font-style: italic;">
-                    <span>Tax Recovery:</span>
-                    <span>+${(record.totalTaxRefunded)?.toLocaleString()}</span>
+                ${(record.taxAmount > 0 || record.totalTaxRefunded > 0) ? `
+                <div class="flex" style="font-size: 7.5pt; color: #718096; margin-top: 1mm;">
+                    <span>TOTAL TAX ${isReturn ? '(REV)' : ''}</span>
+                    <span>${(record.taxAmount || record.totalTaxRefunded).toLocaleString()}</span>
                 </div>` : ''}
 
-                <div class="flex" style="font-size: 10.5pt; font-weight: 800; border-top: 0.2mm solid #000; margin-top: 1mm; padding-top: 1mm;">
-                    <span>${isReturn ? 'Refund Total:' : 'Grand Total:'}</span>
+                <div class="flex" style="font-size: 11pt; font-weight: 900; border-top: 0.2mm solid #1a202c; margin-top: 2mm; padding-top: 2mm;">
+                    <span>${isReturn ? 'REFUND:' : 'TOTAL:'}</span>
                     <span>PKR ${total?.toLocaleString()}</span>
                 </div>
 
                 ${!isReturn ? `
-                <div class="flex" style="font-size: 8.5pt; margin-top: 1mm;">
-                    <span>Paid:</span>
-                    <span>${record.paidAmount?.toLocaleString()}</span>
+                <div class="flex" style="font-size: 8.5pt; margin-top: 1.5mm; color: #4a5568;">
+                    <span>PAID</span>
+                    <span class="bold">${record.paidAmount?.toLocaleString()}</span>
                 </div>
                 ${(record.total - record.paidAmount) > 0 ? `
-                <div class="flex" style="font-size: 9.5pt; font-weight: 800; color: #d00;">
-                    <span>Balance Due:</span>
+                <div class="flex" style="font-size: 9pt; font-weight: 900; color: #1a202c; margin-top: 1mm; padding: 1mm 0; border: 0.1mm solid #1a202c; border-left: none; border-right: none;">
+                    <span>BALANCE DUE</span>
                     <span>PKR ${(record.total - record.paidAmount).toLocaleString()}</span>
                 </div>` : ''}
                 ` : ''}
             </div>
 
             <div class="footer">
-                <p style="margin: 0; font-weight: 600;">${store?.receiptSettings?.footerMessage || 'Thank You for Your Trust'}</p>
+                <p style="margin: 0; font-weight: 700; letter-spacing: 0.05em; color: #1a202c;">${store?.receiptSettings?.footerMessage || 'THANK YOU FOR YOUR TRUST'}</p>
                 
-                <!-- Advanced Verification QR Code -->
-                <div style="margin-top: 3mm; display: flex; flex-direction: column; align-items: center;">
-                    <div style="width: 20mm; height: 20mm; border: 1px solid #eee; padding: 1mm; background: white;">
-                        <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(`ID:${invNo}|Store:${store?.name}|Total:${total}`)}" style="width: 100%; height: 100%;" />
+                <div style="margin-top: 4mm; display: flex; flex-direction: column; align-items: center;">
+                    <div style="width: 18mm; height: 18mm; padding: 1mm; background: white; border: 0.1mm solid #edf2f7;">
+                        <img src="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(`ID:${invNo}|Store:${store?.name}|Total:${total}`)}" style="width: 100%; height: 100%; filter: contrast(150%) grayscale(100%);" />
                     </div>
-                    <span style="font-size: 6pt; margin-top: 1mm; opacity: 0.6;">Scan to Verify Invoice</span>
                 </div>
 
-                <div class="brand">Powered by ShifaHub Digital Systems</div>
+                <div class="brand">POWERED BY SHIFAHUB DIGITAL SYSTEMS</div>
+                <div class="brand-developer">Software By : NH TechLabs</div>
             </div>
         </body>
     </html>

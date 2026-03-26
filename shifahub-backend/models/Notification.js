@@ -38,7 +38,10 @@ const NotificationSchema = new mongoose.Schema({
       'trial-reminder',
       'trial_reminder',
       'trial-ended',
-      'trial_ended'
+      'trial_ended',
+      'backup_reminder',
+      'daily-report',
+      'monthly-report'
     ],
     required: true
   },
@@ -69,5 +72,8 @@ const NotificationSchema = new mongoose.Schema({
     default: Date.now
   }
 });
+
+// Index for unread count and recipient-based lookup
+NotificationSchema.index({ recipientId: 1, read: 1, createdAt: -1 });
 
 export default mongoose.model('Notification', NotificationSchema);

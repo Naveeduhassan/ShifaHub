@@ -17,15 +17,26 @@ export const getPolicy = async (req, res) => {
 export const updatePolicy = async (req, res) => {
     try {
         const { type } = req.params;
-        const { title, content } = req.body;
+        const { title, content, versionNotes } = req.body;
+
+        const existingPolicy = await Policy.findOne({ type });
+        const versionData = existingPolicy ? {
+            content: existingPolicy.content,
+            updatedAt: existingPolicy.lastUpdated || existingPolicy.updatedAt,
+            updatedBy: existingPolicy.updatedBy,
+            versionNotes: versionNotes || 'Baseline version'
+        } : null;
 
         const policy = await Policy.findOneAndUpdate(
             { type },
             {
-                title,
-                content,
-                lastUpdated: Date.now(),
-                updatedBy: req.user.id
+                $set: {
+                    title,
+                    content,
+                    lastUpdated: Date.now(),
+                    updatedBy: req.user.id
+                },
+                ...(versionData && { $push: { versions: versionData } })
             },
             { upsert: true, new: true }
         );

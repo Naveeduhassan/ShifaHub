@@ -5,6 +5,9 @@ import GlobalMedicine from '../models/GlobalMedicine.js';
 import { body, validationResult } from 'express-validator';
 import { logAudit } from '../services/auditService.js';
 import mongoose from 'mongoose';
+import Sale from '../models/Sale.js';
+import { generateBatchNumber } from '../services/batchGeneratorService.js';
+import { calculateSuggestedPrice } from '../services/marginCalculatorService.js';
 
 export const validateMedicine = [
     body('name').notEmpty().withMessage('Medicine name is required').trim().isLength({ max: 200 }),
@@ -56,6 +59,9 @@ export const addMedicine = async (req, res) => {
     }
 
     try {
+        // Generate batch number if not provided
+        const finalBatchNumber = batchNumber || await generateBatchNumber(null, storeId, new Date());
+
         // Check if medicine with same name already exists in this store
         const existingMedicine = await Medicine.findOne({
             storeId,
@@ -130,6 +136,7 @@ export const addMedicine = async (req, res) => {
             saleTax: parseFloat(saleTax || 0),
             minStock: parseInt(minStock || 5, 10),
             batches: [newBatch],
+            expiryDate: new Date(expiry),
             totalStock: totalBaseQuantity, // Initialize with calculated base quantity
             averagePurchasePrice: parseFloat(purchasePrice), // Initial WAC is just the purchase price
             currentSalePrice: parseFloat(salePrice), // Price of the UNIT (Box) usually
@@ -174,7 +181,8 @@ export const addBatch = async (req, res) => {
     const storeId = req.storeId;
 
     try {
-        const finalBatchNumber = batchNumber || `AUTO-${Date.now().toString().slice(-8)}`;
+        // Generate batch number if not provided
+        const finalBatchNumber = batchNumber || await generateBatchNumber(medicineId, storeId, new Date());
 
         const medicine = await Medicine.findOne({ _id: medicineId, storeId });
         if (!medicine) {
@@ -434,6 +442,301 @@ export const searchMedicines = async (req, res) => {
     } catch (err) {
         console.error('Search Medicines Error:', err.message);
         res.status(500).json({ msg: 'Server error' });
+    }
+};
+// ✅ Enhanced Catalog Search (Dual-Source: Store + Global Catalog)
+export const enhancedCatalogSearch = async (req, res) => {
+    const { query = '', includeGlobal = 'true' } = req.query;
+    const storeId = req.storeId;
+
+    if (!query.trim() || query.trim().length < 2) {
+        return res.json({ results: [] });
+    }
+
+    const escapeRegex = (str) => str.replace(/[-\/\\^$*+?.()|[\]{}]/g, '\\$&');
+    const safeQuery = escapeRegex(query.trim());
+    const regex = { $regex: safeQuery, $options: 'i' };
+
+    try {
+        const results = [];
+
+        // 1. Search Store Medicines
+        const storeMedicines = await Medicine.find({
+            storeId,
+            deleted: { $ne: true },
+            $or: [
+                { name: regex },
+                { genericName: regex },
+                { manufacturer: regex },
+                { medicineCode: regex }
+            ]
+        }).limit(10).lean();
+
+        storeMedicines.forEach(med => {
+            results.push({
+                _id: med._id,
+                name: med.name,
+                genericName: med.genericName,
+                manufacturer: med.manufacturer,
+                medicineCode: med.medicineCode,
+                category: med.category,
+                gst: med.gst,
+                advanceTax: med.advanceTax,
+                saleTax: med.saleTax,
+                source: 'store',
+                globalMedicineId: med.globalMedicineId
+            });
+        });
+
+        // 2. Search Global Catalog (if includeGlobal is true)
+        if (includeGlobal === 'true' && results.length < 10) {
+            const globalMedicines = await GlobalMedicine.find({
+                $or: [
+                    { name: regex },
+                    { genericName: regex },
+                    { medicineCode: regex }
+                ]
+            })
+                .populate('manufacturer', 'name')
+                .limit(10 - results.length)
+                .lean();
+
+            // Filter out global medicines that are already in the store
+            const storeGlobalIds = new Set(storeMedicines.map(m => m.globalMedicineId?.toString()).filter(Boolean));
+
+            globalMedicines.forEach(gm => {
+                if (!storeGlobalIds.has(gm._id.toString())) {
+                    results.push({
+                        _id: gm._id,
+                        name: gm.name,
+                        genericName: gm.genericName,
+                        manufacturer: gm.manufacturer?.name || 'Unknown',
+                        medicineCode: gm.medicineCode,
+                        category: gm.category,
+                        gst: gm.defaultGST,
+                        advanceTax: gm.defaultAdvanceTax,
+                        saleTax: gm.defaultSaleTax,
+                        source: 'global',
+                        globalMedicineId: gm._id
+                    });
+                }
+            });
+        }
+
+        res.json({ results: results.slice(0, 10) });
+    } catch (err) {
+        console.error('Enhanced Catalog Search Error:', err.message);
+        res.status(500).json({ msg: 'Server error during catalog search' });
+    }
+};
+// ✅ Check for duplicate invoice
+export const checkDuplicateInvoice = async (req, res) => {
+    const { supplierId, invoiceNumber } = req.query;
+    const storeId = req.storeId;
+
+    if (!supplierId || !invoiceNumber) {
+        return res.status(400).json({ msg: 'Supplier ID and Invoice Number are required' });
+    }
+
+    try {
+        const existingPurchase = await mongoose.model('Purchase').findOne({
+            storeId,
+            supplierId,
+            invoiceNumber: invoiceNumber.toUpperCase()
+        });
+
+        if (existingPurchase) {
+            return res.json({
+                exists: true,
+                date: existingPurchase.createdAt,
+                invoiceNumber: existingPurchase.invoiceNumber
+            });
+        }
+
+        res.json({ exists: false });
+    } catch (err) {
+        console.error('Check Duplicate Invoice Error:', err.message);
+        res.status(500).json({ msg: 'Server error checking duplicate invoice' });
+    }
+};
+// ✅ Finalize Invoice (Auto-Import Engine)
+export const finalizeInvoice = async (req, res) => {
+    const { supplierId, supplierName, invoiceNumber, invoiceDate, items } = req.body;
+    const storeId = req.storeId;
+
+    if (!supplierId || !invoiceNumber || !items || items.length === 0) {
+        return res.status(400).json({ msg: 'Supplier, invoice number, and items are required' });
+    }
+
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
+    try {
+        let newMedicinesCount = 0;
+        let batchesInjectedCount = 0;
+        const processedItems = [];
+
+        // Process each item
+        for (const item of items) {
+            const { selectedItem, batchNumber, quantity, purchasePrice, salePrice, expiryDate } = item;
+
+            if (!selectedItem || !quantity || !purchasePrice || !salePrice || !expiryDate) {
+                throw new Error('All item fields are required');
+            }
+
+            // Generate batch number if not provided
+            const finalBatchNumber = batchNumber || await generateBatchNumber(null, storeId, new Date());
+
+            // Check if medicine exists in store
+            let medicine = await Medicine.findOne({
+                storeId,
+                $or: [
+                    { _id: selectedItem._id },
+                    { globalMedicineId: selectedItem.globalMedicineId }
+                ],
+                deleted: { $ne: true }
+            }).session(session);
+
+            if (medicine) {
+                // Check for duplicate batch number
+                const duplicateBatch = medicine.batches.find(b => b.batchNumber === finalBatchNumber.toUpperCase());
+                if (duplicateBatch) {
+                    throw new Error(`Batch number ${finalBatchNumber} already exists for ${medicine.name}`);
+                }
+
+                // Add batch to existing medicine
+                const newBatch = {
+                    batchNumber: finalBatchNumber.toUpperCase(),
+                    quantity: parseInt(quantity),
+                    expiry: new Date(expiryDate),
+                    purchasePrice: parseFloat(purchasePrice),
+                    salePrice: parseFloat(salePrice),
+                    mrp: parseFloat(salePrice),
+                    supplierId,
+                    supplierName,
+                    gst: medicine.gst || 0,
+                    advanceTax: medicine.advanceTax || 0,
+                    saleTax: medicine.saleTax || 0
+                };
+
+                medicine.batches.push(newBatch);
+                medicine.totalStock += parseInt(quantity);
+                medicine.currentSalePrice = parseFloat(salePrice);
+
+                // Update expiry date to nearest expiry (FEFO)
+                const expiries = medicine.batches.map(b => new Date(b.expiry).getTime());
+                medicine.expiryDate = new Date(Math.min(...expiries));
+
+                await medicine.save({ session });
+                batchesInjectedCount++;
+            } else {
+                // Create new medicine from global catalog or manual entry
+                if (selectedItem.source !== 'global' && selectedItem.source !== 'manual') {
+                    throw new Error(`Medicine ${selectedItem.name} not found in store or global catalog`);
+                }
+
+                const newBatch = {
+                    batchNumber: finalBatchNumber.toUpperCase(),
+                    quantity: parseInt(quantity),
+                    expiry: new Date(expiryDate),
+                    purchasePrice: parseFloat(purchasePrice),
+                    salePrice: parseFloat(salePrice),
+                    mrp: parseFloat(salePrice),
+                    supplierId,
+                    supplierName,
+                    gst: selectedItem.gst || 0,
+                    advanceTax: selectedItem.advanceTax || 0,
+                    saleTax: selectedItem.saleTax || 0
+                };
+
+                medicine = new Medicine({
+                    storeId,
+                    name: selectedItem.name,
+                    genericName: selectedItem.genericName || '',
+                    manufacturer: selectedItem.manufacturer || 'General',
+                    medicineCode: selectedItem.medicineCode || '',
+                    category: selectedItem.category || 'Tablet',
+                    globalMedicineId: selectedItem.globalMedicineId || null,
+                    gst: selectedItem.gst || 0,
+                    advanceTax: selectedItem.advanceTax || 0,
+                    saleTax: selectedItem.saleTax || 0,
+                    batches: [newBatch],
+                    totalStock: parseInt(quantity),
+                    expiryDate: new Date(expiryDate),
+                    currentSalePrice: parseFloat(salePrice),
+                    averagePurchasePrice: parseFloat(purchasePrice),
+                    minStock: 5 // Default
+                });
+
+                await medicine.save({ session });
+                newMedicinesCount++;
+            }
+
+            processedItems.push({
+                medicineId: medicine._id,
+                medicineName: medicine.name,
+                batchNumber: finalBatchNumber.toUpperCase(),
+                quantity: parseInt(quantity),
+                purchasePrice: parseFloat(purchasePrice),
+                salePrice: parseFloat(salePrice),
+                subtotal: parseInt(quantity) * parseFloat(purchasePrice)
+            });
+        }
+
+        // Create Purchase record
+        const totalAmount = processedItems.reduce((sum, item) => sum + item.subtotal, 0);
+
+        const purchase = new mongoose.model('Purchase')({
+            storeId,
+            supplierId,
+            supplierName,
+            invoiceNumber: invoiceNumber.toUpperCase(),
+            invoiceDate: invoiceDate || new Date(),
+            items: processedItems,
+            totalAmount,
+            status: 'completed'
+        });
+
+        await purchase.save({ session });
+
+        // Update Supplier Ledger
+        const supplierLedger = new mongoose.model('SupplierLedger')({
+            storeId,
+            supplierId,
+            amount: totalAmount,
+            type: 'purchase',
+            invoiceNumber: invoiceNumber.toUpperCase(),
+            purchaseId: purchase._id,
+            date: invoiceDate || new Date(),
+            description: `Purchase Invoice ${invoiceNumber.toUpperCase()}`
+        });
+
+        await supplierLedger.save({ session });
+
+        // Update supplier outstanding balance
+        await mongoose.model('Supplier').findByIdAndUpdate(
+            supplierId,
+            { $inc: { outstandingBalance: totalAmount } },
+            { session }
+        );
+
+        await session.commitTransaction();
+
+        res.json({
+            msg: 'Invoice finalized successfully',
+            summary: {
+                itemsAdded: items.length,
+                newMedicinesCreated: newMedicinesCount,
+                batchesInjected: batchesInjectedCount,
+                totalAmount
+            }
+        });
+    } catch (err) {
+        await session.abortTransaction();
+        console.error('Finalize Invoice Error:', err.message);
+        res.status(500).json({ msg: err.message || 'Server error finalizing invoice' });
+    } finally {
+        session.endSession();
     }
 };
 
@@ -740,5 +1043,98 @@ export const importCompanyMedicines = async (req, res) => {
     } catch (err) {
         console.error('Import Company Medicines Error:', err.message);
         res.status(500).json({ msg: 'Server error during bulk import' });
+    }
+};
+
+// ✅ Get Top Selling Medicines (for Quick Add bar)
+export const getTopSellers = async (req, res) => {
+    const { storeId } = req.user;
+    const thirtyDaysAgo = new Date();
+    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+
+    try {
+        const topSellers = await Sale.aggregate([
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    createdAt: { $gte: thirtyDaysAgo }
+                }
+            },
+            { $unwind: "$items" },
+            {
+                $group: {
+                    _id: "$items.medicineId",
+                    count: { $sum: "$items.quantity" },
+                    name: { $first: "$items.name" },
+                    salePrice: { $first: "$items.salePrice" }
+                }
+            },
+            { $sort: { count: -1 } },
+            { $limit: 8 }
+        ]);
+
+        // Enrich with current medicine data
+        const enrichedSellers = await Promise.all(topSellers.map(async (seller) => {
+            const med = await Medicine.findById(seller._id).select('totalStock minStock category packing unit currentSalePrice batches');
+            return {
+                ...seller,
+                totalStock: med?.totalStock || 0,
+                minStock: med?.minStock || 0,
+                category: med?.category || '',
+                packing: med?.packing || {},
+                unit: med?.unit || 'box',
+                currentSalePrice: med?.currentSalePrice || med?.batches?.[0]?.salePrice || seller.salePrice
+            };
+        }));
+
+        res.json(enrichedSellers);
+    } catch (err) {
+        console.error('Top Sellers Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+
+// ✅ Get Suggested Sale Price (Margin Calculator)
+export const getSuggestedPrice = async (req, res) => {
+    const { purchasePrice, category } = req.query;
+    const storeId = req.storeId;
+
+    if (!purchasePrice || isNaN(purchasePrice) || parseFloat(purchasePrice) <= 0) {
+        return res.status(400).json({ msg: 'Valid purchase price is required' });
+    }
+
+    try {
+        const { calculateSuggestedPrice } = await import('../services/marginCalculatorService.js');
+        const suggestedPrice = await calculateSuggestedPrice(
+            parseFloat(purchasePrice),
+            category || null,
+            storeId
+        );
+
+        res.json({ suggestedPrice });
+    } catch (err) {
+        console.error('Get Suggested Price Error:', err.message);
+        res.status(500).json({ msg: 'Server error calculating suggested price' });
+    }
+};
+
+// ✅ Generate Batch Number
+export const getGeneratedBatchNumber = async (req, res) => {
+    const { medicineId } = req.query;
+    const storeId = req.storeId;
+
+    try {
+        const { generateBatchNumber } = await import('../services/batchGeneratorService.js');
+        const batchNumber = await generateBatchNumber(
+            medicineId || null,
+            storeId,
+            new Date()
+        );
+
+        res.json({ batchNumber });
+    } catch (err) {
+        console.error('Generate Batch Number Error:', err.message);
+        res.status(500).json({ msg: 'Server error generating batch number' });
     }
 };

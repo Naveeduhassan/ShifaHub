@@ -21,7 +21,7 @@ const runAlertsJob = async () => {
   }
 
   try {
-    const stores = await Store.find({ isActive: true });
+    const stores = await Store.find({ isBlocked: false, approvalStatus: 'approved' });
 
     const LOW_STOCK_THRESHOLD = 15; // Trigger low stock when <= 15
 

@@ -25,14 +25,26 @@ const AuditLogSchema = new mongoose.Schema({
             'STAFF_DELETED',
             'SHIFT_OPENED',
             'SHIFT_CLOSED',
-            'CASH_DISCREPANCY'
+            'CASH_DISCREPANCY',
+            // Security Actions
+            'LOGIN_FAILED',
+            'ACCOUNT_LOCKED',
+            'SUSPICIOUS_LOGIN',
+            'ACCOUNT_UNLOCKED',
+            'IP_BLOCKED',
+            'ANOMALY_DETECTED'
         ],
         required: true
     },
     details: { type: String }, // Description of what changed
     metadata: { type: Object }, // Store old/new values { oldPrice: 100, newPrice: 120 }
     ipAddress: { type: String },
-    timestamp: { type: Date, default: Date.now }
+    createdAt: {
+        type: Date,
+        default: Date.now,
+    },
 });
+
+AuditLogSchema.index({ storeId: 1, createdAt: -1 });
 
 export default mongoose.model('AuditLog', AuditLogSchema);

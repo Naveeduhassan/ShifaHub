@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import {
     FileText,
     Shield,
@@ -8,8 +9,12 @@ import {
     MessageSquarePlus,
     ExternalLink,
     HelpCircle,
-    Info
+    Info,
+    Clock,
+    Scale
 } from 'lucide-react';
+import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import FeatureGuard from '../../components/shared/FeatureGuard';
@@ -18,6 +23,46 @@ const LegalDashboard = () => {
     const { t, i18n } = useTranslation();
     const isRtl = i18n.language === 'ur';
     const navigate = useNavigate();
+
+    // Feature Request States
+    const [requestTitle, setRequestTitle] = useState('');
+    const [requestDesc, setRequestDesc] = useState('');
+    const [requestPriority, setRequestPriority] = useState('medium');
+
+    // Policy Reader States
+    const [selectedPolicy, setSelectedPolicy] = useState(null);
+    const [showPolicyModal, setShowPolicyModal] = useState(false);
+
+    const { data: myRequests, refetch: refetchRequests } = useQuery({
+        queryKey: ['my-feature-requests'],
+        queryFn: async () => {
+            const res = await api.get('/help/feature-requests/me');
+            return res.data;
+        }
+    });
+
+    const { data: policyContent, isLoading: policyLoading } = useQuery({
+        queryKey: ['policy', selectedPolicy?.path],
+        queryFn: async () => {
+            if (!selectedPolicy) return null;
+            const res = await api.get(`/legal/${selectedPolicy.path.slice(1)}`);
+            return res.data;
+        },
+        enabled: !!selectedPolicy && showPolicyModal
+    });
+
+    const submitMutation = useMutation({
+        mutationFn: (data) => api.post('/help/feature-requests', data),
+        onSuccess: () => {
+            toast.success(isRtl ? 'درخواست کامیابی سے بھیج دی گئی!' : 'Request submitted successfully!');
+            setRequestTitle('');
+            setRequestDesc('');
+            refetchRequests();
+        },
+        onError: (err) => {
+            toast.error(err.response?.data?.msg || 'Failed to submit request');
+        }
+    });
 
     const policies = [
         { path: '/terms', label: 'Terms of Service', icon: FileText, color: 'text-shifa-blue', bg: 'bg-blue-50' },
@@ -52,7 +97,10 @@ const LegalDashboard = () => {
                             {policies.map((policy) => (
                                 <button
                                     key={policy.path}
-                                    onClick={() => window.open(policy.path, '_blank')}
+                                    onClick={() => {
+                                        setSelectedPolicy(policy);
+                                        setShowPolicyModal(true);
+                                    }}
                                     className="flex items-center justify-between p-6 rounded-[2rem] bg-slate-50 hover:bg-white hover:border-shifa-blue/20 border border-transparent transition-all group"
                                 >
                                     <div className="flex items-center gap-4">
@@ -73,39 +121,86 @@ const LegalDashboard = () => {
 
                         <div className="relative z-10 space-y-8">
                             <div>
-                                <h3 className="text-2xl font-black text-slate-900 flex items-center gap-3 mb-2">
+                                <h3 className="text-2xl font-black text-slate-900 flex items-center gap-3 mb-1">
                                     <MessageSquarePlus className="w-8 h-8 text-shifa-green" />
-                                    {isRtl ? 'فیچر کی درخواست' : 'Feature Request Portal'}
+                                    {isRtl ? 'فیچر کی درخواست' : 'Proposed Improvements'}
                                 </h3>
                                 <p className="text-slate-500 font-medium">
                                     {isRtl ? 'کیا آپ کے پاس شفا ہب کو بہتر بنانے کا کوئی آئیڈیا ہے؟' : 'Have an idea to make ShifaHub better for your pharmacy?'}
                                 </p>
                             </div>
 
-                            <div className="bg-amber-50 border border-amber-100 p-6 rounded-3xl space-y-3">
-                                <div className="flex items-center gap-2 text-amber-700">
-                                    <Info className="w-5 h-5 shrink-0" />
-                                    <span className="font-black text-sm uppercase tracking-widest">{isRtl ? 'فیچر پالیسی' : 'Feature Request Policy'}</span>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div className="space-y-2">
+                                    <label className="text-[10px] font-black text-slate-400 ml-1 uppercase tracking-widest">Title</label>
+                                    <input
+                                        type="text"
+                                        value={requestTitle}
+                                        onChange={(e) => setRequestTitle(e.target.value)}
+                                        className="w-full bg-slate-50 border border-slate-100 rounded-2xl px-6 py-4 text-sm font-bold focus:bg-white focus:border-shifa-green/30 outline-none transition-all"
+                                        placeholder={isRtl ? 'عنوان...' : 'Feature title...'}
+                                    />
                                 </div>
-                                <p className="text-xs text-amber-800/80 font-medium leading-relaxed">
-                                    {isRtl ? (
-                                        <>گلوبل فیچر سب کے لیے (پلان کے مطابق) ہوتے ہیں۔ کسٹم فیچر صرف اس اسٹور کے لیے ہوتے ہیں جس نے اس کی درخواست دی ہو۔ کسٹم فیچرز کے اضافی چارجز ہو سکتے ہیں۔</>
-                                    ) : (
-                                        <>Global features are added to our roadmap for all users. Custom features specifically for your store may incur additional development charges and are managed via isolated modules.</>
-                                    )}
-                                </p>
+                                <div className="space-y-2">
+                                    <label className="text-[10px] font-black text-slate-400 ml-1 uppercase tracking-widest">Priority</label>
+                                    <div className="flex gap-2 p-1 bg-slate-50 rounded-2xl border border-slate-100">
+                                        {['low', 'medium', 'high'].map(p => (
+                                            <button
+                                                key={p}
+                                                onClick={() => setRequestPriority(p)}
+                                                className={`flex-1 py-3 rounded-xl text-[10px] font-black uppercase transition-all ${requestPriority === p ? 'bg-white text-slate-900 shadow-sm border border-slate-100' : 'text-slate-400 hover:text-slate-600'}`}
+                                            >
+                                                {p}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
                             </div>
 
                             <div className="space-y-4">
-                                <label className="text-sm font-black text-slate-700 uppercase tracking-widest ml-1 block">Describe the feature</label>
+                                <label className="text-[10px] font-black text-slate-400 ml-1 uppercase tracking-widest block">Describe the feature</label>
                                 <textarea
-                                    className="w-full bg-slate-50 border border-slate-100 rounded-[2.5rem] p-8 text-slate-800 focus:bg-white focus:border-shifa-green/30 transition-all outline-none min-h-[150px] font-medium"
+                                    className="w-full bg-slate-50 border border-slate-100 rounded-[2.5rem] p-8 text-slate-800 focus:bg-white focus:border-shifa-green/30 transition-all outline-none min-h-[120px] font-medium"
+                                    value={requestDesc}
+                                    onChange={(e) => setRequestDesc(e.target.value)}
                                     placeholder={isRtl ? 'تفصیل سے لکھیں کہ آپ کو کیا چاہیے...' : 'Explain the feature and how it helps your work...'}
                                 />
-                                <button className="w-full bg-slate-900 text-white py-6 rounded-[2rem] font-black text-lg uppercase tracking-widest hover:bg-slate-800 transition-all shadow-xl shadow-slate-900/10">
-                                    {isRtl ? 'درخواست بھیجیں' : 'Submit for Evaluation'}
+                                <button
+                                    onClick={() => submitMutation.mutate({ title: requestTitle, description: requestDesc, priority: requestPriority })}
+                                    disabled={submitMutation.isPending || !requestTitle || !requestDesc}
+                                    className="w-full bg-slate-900 text-white py-6 rounded-[2rem] font-black text-lg uppercase tracking-widest hover:bg-slate-800 transition-all shadow-xl shadow-slate-900/10 disabled:opacity-50"
+                                >
+                                    {submitMutation.isPending ? 'Sending...' : (isRtl ? 'درخواست بھیجیں' : 'Submit for Evaluation')}
                                 </button>
                             </div>
+
+                            {/* My Requests Tracker */}
+                            {myRequests?.length > 0 && (
+                                <div className="pt-8 border-t border-slate-100">
+                                    <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+                                        <Clock className="w-4 h-4" />
+                                        {isRtl ? 'میری درخواستیں' : 'My Feature History'}
+                                    </h4>
+                                    <div className="space-y-3">
+                                        {myRequests.map(req => (
+                                            <div key={req._id} className="p-4 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between group hover:bg-white transition-all">
+                                                <div>
+                                                    <p className="font-black text-slate-800 text-sm">{req.title}</p>
+                                                    <p className="text-[10px] text-slate-400 font-bold uppercase tracking-tight mt-0.5">
+                                                        {new Date(req.createdAt).toLocaleDateString()} · {req.priority} priority
+                                                    </p>
+                                                </div>
+                                                <div className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-tighter shadow-sm border ${req.status === 'pending' ? 'bg-amber-50 text-amber-600 border-amber-100' :
+                                                    req.status === 'completed' ? 'bg-emerald-50 text-emerald-600 border-emerald-100' :
+                                                        'bg-shifa-blue/5 text-shifa-blue border-shifa-blue/10'
+                                                    }`}>
+                                                    {req.status}
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     </div>
                 </div>
@@ -151,15 +246,82 @@ const LegalDashboard = () => {
                     </div>
                 </div>
             </div>
+
+            {/* Policy Reader Modal */}
+            <AnimatePresence>
+                {showPolicyModal && (
+                    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+                        <motion.div
+                            initial={{ opacity: 0 }}
+                            animate={{ opacity: 1 }}
+                            exit={{ opacity: 0 }}
+                            onClick={() => setShowPolicyModal(false)}
+                            className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+                        />
+                        <motion.div
+                            initial={{ opacity: 0, scale: 0.9, y: 20 }}
+                            animate={{ opacity: 1, scale: 1, y: 0 }}
+                            exit={{ opacity: 0, scale: 0.9, y: 20 }}
+                            className="relative w-full max-w-4xl max-h-[85vh] bg-white rounded-[3rem] shadow-2xl overflow-hidden flex flex-col"
+                        >
+                            <div className="p-8 border-b border-slate-100 flex items-center justify-between">
+                                <div className="flex items-center gap-4">
+                                    <div className={`w-12 h-12 ${selectedPolicy?.bg} ${selectedPolicy?.color} rounded-2xl flex items-center justify-center`}>
+                                        <selectedPolicy.icon className="w-6 h-6" />
+                                    </div>
+                                    <h2 className="text-2xl font-black text-slate-900">{selectedPolicy?.label}</h2>
+                                </div>
+                                <button
+                                    onClick={() => setShowPolicyModal(false)}
+                                    className="p-3 bg-slate-100 text-slate-400 hover:text-slate-600 rounded-2xl transition-all"
+                                >
+                                    <Activity className="w-6 h-6 rotate-45" />
+                                </button>
+                            </div>
+
+                            <div className="flex-1 overflow-y-auto p-12 custom-scrollbar">
+                                {policyLoading ? (
+                                    <div className="space-y-4 animate-pulse">
+                                        <div className="h-4 bg-slate-100 rounded w-3/4"></div>
+                                        <div className="h-4 bg-slate-100 rounded w-1/2"></div>
+                                        <div className="h-4 bg-slate-100 rounded w-5/6"></div>
+                                        <div className="h-32 bg-slate-50 rounded-3xl mt-8"></div>
+                                    </div>
+                                ) : policyContent ? (
+                                    <div className="prose prose-slate max-w-none">
+                                        <p className="text-slate-500 font-medium leading-relaxed italic">
+                                            Last Updated: {new Date(policyContent.lastUpdated).toLocaleDateString()}
+                                        </p>
+                                        <div className="mt-8 dynamic-legal-content" dangerouslySetInnerHTML={{ __html: policyContent.content }} />
+                                    </div>
+                                ) : (
+                                    <div className="p-8 bg-red-50 rounded-3xl border border-red-100 text-red-600 text-center font-bold">
+                                        Failed to load policy content.
+                                    </div>
+                                )}
+                            </div>
+
+                            <div className="p-8 bg-slate-50 border-t border-slate-100 flex justify-end gap-4">
+                                <button
+                                    onClick={() => window.open(selectedPolicy?.path, '_blank')}
+                                    className="px-6 py-3 bg-white border border-slate-200 text-slate-600 rounded-2xl font-black text-sm flex items-center gap-2 hover:bg-slate-100 transition-all"
+                                >
+                                    <ExternalLink className="w-4 h-4" />
+                                    View Full Version
+                                </button>
+                                <button
+                                    onClick={() => setShowPolicyModal(false)}
+                                    className="px-8 py-3 bg-slate-900 text-white rounded-2xl font-black text-sm hover:scale-105 transition-all shadow-xl shadow-slate-900/10"
+                                >
+                                    Close Reader
+                                </button>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
         </div>
     );
 };
-
-// Simple Scale icon since I forgot to import it if it's not standard in lucide
-const Scale = (props) => (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M16 16 20 22" /><path d="M15 6s-1.5 5-2 10" /><path d="M9 16 5 22" /><path d="M9 6s1.5 5 2 10" /><path d="M12 2v20" /><path d="M2 6h20" />
-    </svg>
-);
 
 export default LegalDashboard;

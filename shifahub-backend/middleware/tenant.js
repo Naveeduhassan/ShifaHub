@@ -30,8 +30,14 @@ const tenant = async (req, res, next) => {
     const isSubscriptionBlocked = store.subscriptionStatus === 'blocked';
 
     if (isBlocked || isTrialExpired || isSubscriptionBlocked) {
-      // Allow only subscription-related routes (payment, plans) so user can upgrade
-      const allowedPaths = ['/api/subscription', '/api/payments', '/api/auth/logout'];
+      // Allow only subscription-related routes (payment, plans) and essential UI context so user can upgrade
+      const allowedPaths = [
+        '/api/subscription',
+        '/api/payments',
+        '/api/store/me',
+        '/api/notifications',
+        '/api/auth/logout'
+      ];
       const isAllowed = allowedPaths.some(path => req.originalUrl.startsWith(path));
 
       if (!isAllowed) {

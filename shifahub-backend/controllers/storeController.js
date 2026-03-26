@@ -9,20 +9,28 @@ import Notification from '../models/Notification.js';
 import User from '../models/User.js';
 import MarketplaceAddon from '../models/MarketplaceAddon.js';
 import GlobalSettings from '../models/GlobalSettings.js';
+import Payment from '../models/Payment.js';
 import mongoose from 'mongoose';
+import { validationResult } from 'express-validator';
 import { createNotification } from '../services/notificationService.js';
 
-// ✅ Get Store Dashboard Stats (Owner Only)
+
+// ✅ Get Store Dashboard Stats (Owner Only) - OPTIMIZED
 export const getStoreStats = async (req, res) => {
     const storeId = req.storeId;
 
     try {
-        const dashboardSettings = await GlobalSettings.findOne();
         const today = new Date();
         today.setHours(0, 0, 0, 0);
+        const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
+
+        // Define all promises for parallel execution
+        const dashboardSettingsPromise = GlobalSettings.findOne().lean();
+        const storePromise = Store.findById(storeId).lean();
+        const pendingPaymentPromise = Payment.findOne({ storeId, status: 'pending' }).lean();
 
         // 1. Daily Stats (Today)
-        const dailyStats = await Sale.aggregate([
+        const dailyStatsPromise = Sale.aggregate([
             { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: today }, paymentStatus: { $ne: 'Cancelled' } } },
             {
                 $group: {
@@ -43,26 +51,8 @@ export const getStoreStats = async (req, res) => {
             }
         ]);
 
-        const todayRevenue = dailyStats[0]?.total || 0;
-        const todayCount = dailyStats[0]?.count || 0;
-        const todayTax = dailyStats[0]?.tax || 0;
-        const todayCOGS = dailyStats[0]?.cogs || 0;
-
-        // Today's Expenses
-        const todayExp = await Expense.aggregate([
-            {
-                $match: {
-                    storeId: new mongoose.Types.ObjectId(storeId),
-                    date: { $gte: today }
-                }
-            },
-            { $group: { _id: null, total: { $sum: '$amount' } } }
-        ]);
-        const todayExpenses = todayExp[0]?.total || 0;
-
         // 2. Monthly Stats
-        const startOfMonth = new Date(today.getFullYear(), today.getMonth(), 1);
-        const monthlyStats = await Sale.aggregate([
+        const monthlyStatsPromise = Sale.aggregate([
             { $match: { storeId: new mongoose.Types.ObjectId(storeId), createdAt: { $gte: startOfMonth }, paymentStatus: { $ne: 'Cancelled' } } },
             {
                 $group: {
@@ -82,113 +72,154 @@ export const getStoreStats = async (req, res) => {
             }
         ]);
 
-        const monthlyRevenue = monthlyStats[0]?.total || 0;
-        const monthlyTax = monthlyStats[0]?.tax || 0;
-        const monthlyCOGS = monthlyStats[0]?.cogs || 0;
-
-        // Monthly Expenses
-        const monthlyExp = await Expense.aggregate([
-            {
-                $match: {
-                    storeId: new mongoose.Types.ObjectId(storeId),
-                    date: { $gte: startOfMonth }
-                }
-            },
+        // 3. Expenses
+        const todayExpPromise = Expense.aggregate([
+            { $match: { storeId: new mongoose.Types.ObjectId(storeId), date: { $gte: today } } },
             { $group: { _id: null, total: { $sum: '$amount' } } }
         ]);
-        const monthlyExpenses = monthlyExp[0]?.total || 0;
 
-        // Final Calculations (Consistent with Reports Engine)
-        const netSales = monthlyRevenue; // total is already net of discounts in Sale schema
-        const grossProfit = netSales - monthlyCOGS;
-        const netProfit = (netSales - monthlyTax) - monthlyCOGS - monthlyExpenses;
+        const monthlyExpPromise = Expense.aggregate([
+            { $match: { storeId: new mongoose.Types.ObjectId(storeId), date: { $gte: startOfMonth } } },
+            { $group: { _id: null, total: { $sum: '$amount' } } }
+        ]);
 
-        // 3. Inventory Stats
-        const lowStockCount = await Medicine.countDocuments({
+        // 4. Inventory Metrics
+        const lowStockCountPromise = Medicine.countDocuments({
             storeId,
             deleted: { $ne: true },
             $expr: { $lt: ["$totalStock", "$minStock"] }
         });
 
-        const store = await Store.findById(storeId);
+        // Resolve all core data in parallel
+        const [
+            dashboardSettings,
+            store,
+            pendingPayment,
+            dailyStats,
+            monthlyStats,
+            todayExp,
+            monthlyExp,
+            lowStockCount
+        ] = await Promise.all([
+            dashboardSettingsPromise,
+            storePromise,
+            pendingPaymentPromise,
+            dailyStatsPromise,
+            monthlyStatsPromise,
+            todayExpPromise,
+            monthlyExpPromise,
+            lowStockCountPromise
+        ]);
+
+        if (!store) return res.status(404).json({ msg: 'Store not found' });
+
+        // Calculate Expiry separately (it needs store settings)
         const expiryDays = store.inventorySettings?.expiryAlertDays || store.alertDays || 30;
         const alertThreshold = new Date(today.getTime() + expiryDays * 24 * 60 * 60 * 1000);
-        const expiringCount = await Medicine.countDocuments({
+
+        const expiringCountPromise = Medicine.countDocuments({
             storeId,
             deleted: { $ne: true },
             'batches.expiry': { $gte: today, $lte: alertThreshold }
         });
 
-        // 4. Subscription & System Alerts
+        const announcementsPromise = GlobalAnnouncement.find({
+            isActive: true,
+            $or: [
+                { targetAudience: 'all' },
+                { targetAudience: store.subscriptionStatus === 'active' ? 'active_stores' : 'expired_stores' }
+            ]
+        }).sort({ createdAt: -1 }).limit(3).lean();
+
+        const [expiringCount, announcements] = await Promise.all([expiringCountPromise, announcementsPromise]);
+
+        // Calculations
+        const todayRevenue = dailyStats[0]?.total || 0;
+        const todayCount = dailyStats[0]?.count || 0;
+        const todayExpenses = todayExp[0]?.total || 0;
+
+        const monthlyRevenue = monthlyStats[0]?.total || 0;
+        const monthlyCOGS = monthlyStats[0]?.cogs || 0;
+        const monthlyTax = monthlyStats[0]?.tax || 0;
+        const monthlyExpenses = monthlyExp[0]?.total || 0;
+
+        const grossProfit = monthlyRevenue - monthlyCOGS;
+        const netProfit = (monthlyRevenue - monthlyTax) - monthlyCOGS - monthlyExpenses;
+
+        // Subscription Alerts logic
         let subscriptionAlert = null;
         if (store.subscriptionExpiryDate) {
             const expiryDate = new Date(store.subscriptionExpiryDate);
             const daysToExpiry = Math.ceil((expiryDate - today) / (1000 * 60 * 60 * 24));
 
-            if (daysToExpiry <= 7 && daysToExpiry >= 0) {
+            if (pendingPayment) {
                 subscriptionAlert = {
-                    type: 'warning',
-                    message: `Your subscription expires in ${daysToExpiry} day${daysToExpiry !== 1 ? 's' : ''}. Renew now to avoid interruption.`,
-                    daysLeft: daysToExpiry,
+                    type: 'info',
+                    status: 'pending_verification',
+                    message: store.language === 'ur'
+                        ? 'آپ کی ادائیگی کی تصدیق ہو رہی ہے۔ جلد ہی پلان فعال ہو جائے گا۔'
+                        : 'Your payment is being verified. Your plan will be updated shortly.',
                     link: '/dashboard/subscription'
                 };
-            } else if (daysToExpiry < 0) {
+            } else if (store.subscriptionStatus === 'grace_period' && store.gracePeriodEndDate) {
+                const graceEnd = new Date(store.gracePeriodEndDate);
+                const daysInGrace = Math.ceil((graceEnd - today) / (1000 * 60 * 60 * 24));
+
+                if (daysInGrace > 0) {
+                    subscriptionAlert = {
+                        type: 'warning',
+                        status: 'grace_period',
+                        message: store.language === 'ur'
+                            ? `آپ کی سبسکرپشن ختم ہو چکی ہے، لیکن آپ ${daysInGrace} دن کی گریس پیریڈ میں ہیں۔`
+                            : `Your subscription has expired, but you are in a ${daysInGrace}-day grace period.`,
+                        daysLeft: daysInGrace,
+                        link: '/dashboard/subscription'
+                    };
+                } else {
+                    subscriptionAlert = {
+                        type: 'danger',
+                        status: 'expired',
+                        message: store.language === 'ur' ? 'آپ کی گریس پیریڈ ختم ہو گئی ہے!' : 'Your grace period has expired!',
+                        daysLeft: 0,
+                        link: '/dashboard/subscription'
+                    };
+                }
+            } else if (daysToExpiry <= 7 && daysToExpiry >= 0) {
                 subscriptionAlert = {
-                    type: 'danger',
-                    message: 'Your subscription has expired!',
+                    type: 'warning',
+                    status: 'expiring_soon',
+                    message: store.language === 'ur'
+                        ? `آپ کی سبسکرپشن ${daysToExpiry} دن میں ختم ہو جائے گی۔`
+                        : `Your subscription expires in ${daysToExpiry} days.`,
                     daysLeft: daysToExpiry,
                     link: '/dashboard/subscription'
                 };
             }
         }
 
-        // 5. Dynamic Smart Insights Engine (The "Pro" Logic)
+        // Insights
         const insights = [];
-
-        // Asset Health Insight
         if (lowStockCount > 5) {
             insights.push({
                 type: 'inventory',
                 title: 'Stock Optimization',
-                message: `${lowStockCount} items are below critical buffer. Consider reordering to prevent stockouts.`,
+                message: `${lowStockCount} items are below critical buffer.`,
                 priority: 'high'
             });
         }
-
-        // Revenue Insight
-        const revenueTarget = 50000; // Generic baseline or could be dynamic
-        if (monthlyRevenue > revenueTarget) {
-            insights.push({
-                type: 'growth',
-                title: 'Strong Performance',
-                message: `Monthly revenue is ${((monthlyRevenue / revenueTarget) * 100 - 100).toFixed(0)}% above baseline. Keep momentum!`,
-                priority: 'medium'
-            });
-        }
-
-        // Expense Warning
         if (monthlyExpenses > (monthlyRevenue * 0.3)) {
             insights.push({
                 type: 'finance',
                 title: 'High Burn Rate',
-                message: `Expenses exceed 30% of revenue. Audit utility and staff costs to preserve net margin.`,
+                message: `Expenses exceed 30% of revenue. Audit utility costs.`,
                 priority: 'high'
             });
         }
 
-        // 5. Global Announcements
-        const announcements = await GlobalAnnouncement.find({
-            isActive: true,
-            $or: [
-                { targetAudience: 'all' },
-                { targetAudience: store.subscriptionStatus === 'active' ? 'active_stores' : 'expired_stores' }
-            ]
-        }).sort({ createdAt: -1 }).limit(3);
-
         res.json({
             todaySales: todayRevenue,
             todayExpenses,
-            todayCount: todayCount,
+            todayCount,
             monthlySales: monthlyRevenue,
             monthlyExpenses,
             grossProfit,
@@ -197,27 +228,36 @@ export const getStoreStats = async (req, res) => {
             expiringCount,
             alertDays: store.alertDays,
             subscriptionAlert,
-            insights, // Dynamically generated
+            insights,
             broadcasts: announcements,
             systemAlert: dashboardSettings?.systemAlert,
             advancedSettings: store.advancedSettings,
             branding: store.brandingColors,
-            name: store.name
+            backupSettings: store.backupSettings,
+            layout: store.layout,
+            currency: store.currency || 'PKR'
         });
     } catch (err) {
-        console.error('Store Stats Error:', err.message);
+        console.error('Store Stats Error:', err);
         res.status(500).json({ msg: 'Server error' });
     }
 };
 
 // ✅ Update Store Settings (Owner Only)
 export const updateStoreSettings = async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ errors: errors.array() });
+    }
+
     const {
+
         name, address, phone, alertDays, language, defaultReportRange,
         layout, // ✅ Layout Preference
         logoUrl, ntn, whatsapp, currency,
         receiptSettings, inventorySettings, financialSettings,
-        notificationSettings, advancedSettings, brandingColors
+        notificationSettings, advancedSettings, brandingColors,
+        backupSettings
     } = req.body;
     const storeId = req.storeId;
 
@@ -254,6 +294,9 @@ export const updateStoreSettings = async (req, res) => {
         }
         if (brandingColors) {
             store.brandingColors = { ...store.brandingColors?.toObject(), ...brandingColors };
+        }
+        if (backupSettings) {
+            store.backupSettings = { ...store.backupSettings?.toObject(), ...backupSettings };
         }
 
         await store.save();

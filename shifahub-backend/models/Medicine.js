@@ -28,6 +28,10 @@ const medicineSchema = new mongoose.Schema({
         ref: 'Store',
         required: true,
     },
+    expiryDate: {
+        type: Date,
+        index: true
+    },
     name: {
         type: String,
         required: [true, 'Medicine name is required'],
@@ -115,25 +119,31 @@ const medicineSchema = new mongoose.Schema({
     },
 });
 
-// Calculate total stock before saving
-// Calculate total stock before saving
-medicineSchema.pre('save', async function () {
+// Calculate total stock and nearest expiry before validation
+medicineSchema.pre('validate', function () {
     if (this.batches && this.batches.length > 0) {
         this.totalStock = this.batches.reduce((sum, batch) => sum + batch.quantity, 0);
 
-        // Update current sale price (e.g., from the latest batch or the one expiring soonest)
-        // Let's use the price of the batch that expires next as the "current" price if we were to auto-pick
-        // Or just the latest batch. Let's use Safe default: latest batch added.
-        // Actually, sorting by expiry is better for FIFO.
-        // Let's just update it based on the last added batch for now.
+        // Update current sale price from the latest batch
         const lastBatch = this.batches[this.batches.length - 1];
         if (lastBatch) {
             this.currentSalePrice = lastBatch.salePrice;
+        }
+
+        // ✅ Automatically set top-level expiryDate to the nearest batch expiry (FEFO)
+        const expiries = this.batches
+            .filter(b => b.expiry)
+            .map(b => new Date(b.expiry).getTime());
+
+        if (expiries.length > 0) {
+            this.expiryDate = new Date(Math.min(...expiries));
         }
     } else {
         this.totalStock = 0;
     }
 });
+
+
 
 // Indexes
 medicineSchema.index({ storeId: 1, name: 1 });
@@ -141,5 +151,8 @@ medicineSchema.index({ storeId: 1, medicineCode: 1 });
 medicineSchema.index({ storeId: 1, globalMedicineId: 1 });
 medicineSchema.index({ storeId: 1, 'batches.batchNumber': 1 });
 medicineSchema.index({ storeId: 1, 'batches.expiry': 1 });
+// Enhanced search indexes for catalog search
+medicineSchema.index({ name: 'text', genericName: 'text', manufacturer: 'text', medicineCode: 'text' });
+medicineSchema.index({ barcode: 1 });
 
 export default mongoose.model('Medicine', medicineSchema);

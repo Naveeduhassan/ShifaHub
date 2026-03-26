@@ -35,6 +35,8 @@ import api from '../../utils/axios';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import toast from 'react-hot-toast';
+import ContextualHelp from '../../components/help/ContextualHelp';
+import CatalogSearch from '../../components/inventory/CatalogSearch';
 
 const MedicineList = () => {
     const { t, i18n } = useTranslation();
@@ -57,6 +59,10 @@ const MedicineList = () => {
     const [viewingMedicine, setViewingMedicine] = useState(null);
     const [showNewBatchFields, setShowNewBatchFields] = useState(false);
     const [selectedCompanyId, setSelectedCompanyId] = useState('');
+
+    // Catalog search state
+    const [selectedCatalogItem, setSelectedCatalogItem] = useState(null);
+    const [isManualEntry, setIsManualEntry] = useState(false);
 
     // Initial Batch / Medicine Form Data
     const [formData, setFormData] = useState({
@@ -231,36 +237,60 @@ const MedicineList = () => {
         setIsModalOpen(true);
     };
 
-    // Print Reorder List
-    const handlePrintReorder = () => {
+    // Print Reorder / Shortage List
+    const handlePrintStockReport = async () => {
         try {
-            if (!data?.medicines || data.medicines.length === 0) {
-                toast.error('No low stock items found to print.');
+            const reportType = specialFilter === 'outOfStock' ? 'Shortage' : 'Low Stock Reorder';
+            toast.loading(isRtl ? 'پی ڈی ایف تیار ہو رہا ہے...' : 'Generating PDF...', { id: 'report-toast' });
+
+            // Fetch ALL items matching the current filter (bypass pagination)
+            const res = await api.get('/medicine', {
+                params: {
+                    q: searchTerm,
+                    category: filterCategory !== 'all' ? filterCategory : undefined,
+                    filter: specialFilter,
+                    limit: 1000 // High limit to ensure we get everything for the report
+                }
+            });
+
+            const medicines = res.data.medicines || [];
+
+            if (medicines.length === 0) {
+                toast.error(isRtl ? 'کوئی اشیاء نہیں ملی ہیں۔' : 'No items found to print.', { id: 'report-toast' });
                 return;
             }
 
             const doc = new jsPDF();
-            doc.setFontSize(20);
-            doc.setTextColor(15, 23, 42); // slate-900
-            doc.text('Low Stock Reorder List', 14, 22);
+            const primaryColor = [15, 23, 42]; // slate-900
+
+            doc.setFontSize(22);
+            doc.setTextColor(...primaryColor);
+            doc.setFont('helvetica', 'bold');
+            doc.text(`${reportType} List`, 14, 25);
 
             doc.setFontSize(10);
+            doc.setFont('helvetica', 'normal');
             doc.setTextColor(100, 116, 139); // slate-500
-            doc.text(`Generated on: ${new Date().toLocaleString()}`, 14, 30);
-            doc.text(`Total Items: ${data.medicines.length}`, 14, 35);
+            doc.text(`Generated on: ${new Date().toLocaleString()}`, 14, 32);
+            doc.text(`Total Items: ${medicines.length}`, 14, 37);
 
             const tableColumn = ["Medicine", "Manufacturer", "Current Stock", "Min Level", "Last Supplier"];
             const tableRows = [];
 
-            data.medicines.forEach(med => {
-                // Determine supplier from latest batch if possible
+            medicines.forEach(med => {
                 const lastBatch = med.batches && med.batches.length > 0 ? med.batches[med.batches.length - 1] : null;
-                const supplierName = lastBatch?.supplierName || med.manufacturer || 'Direct Import';
+                const supplierName = lastBatch?.supplierName || med.manufacturer || 'General';
 
                 tableRows.push([
                     med.name,
                     med.manufacturer || '-',
-                    { content: `${med.totalStock} units`, styles: { fontStyle: 'bold', textColor: [185, 28, 28] } }, // red-700
+                    {
+                        content: `${med.totalStock} units`,
+                        styles: {
+                            fontStyle: 'bold',
+                            textColor: med.totalStock === 0 ? [220, 38, 38] : [185, 28, 28]
+                        }
+                    },
                     med.minStock,
                     supplierName
                 ]);
@@ -269,18 +299,20 @@ const MedicineList = () => {
             autoTable(doc, {
                 head: [tableColumn],
                 body: tableRows,
-                startY: 40,
+                startY: 45,
                 theme: 'grid',
-                headStyles: { fillColor: [15, 23, 42], textColor: [255, 255, 255], fontStyle: 'bold' },
-                alternateRowStyles: { fillColor: [248, 250, 252] }, // slate-50
-                margin: { top: 40 },
+                headStyles: { fillColor: primaryColor, textColor: [255, 255, 255], fontStyle: 'bold' },
+                alternateRowStyles: { fillColor: [248, 250, 252] },
+                margin: { top: 45 },
                 styles: { fontSize: 9, cellPadding: 4 }
             });
 
-            doc.save(`Reorder_List_${new Date().toISOString().split('T')[0]}.pdf`);
+            const fileName = `${reportType.replace(/\s+/g, '_')}_${new Date().toISOString().split('T')[0]}.pdf`;
+            doc.save(fileName);
+            toast.success(isRtl ? 'پی ڈی ایف کامیابی کے ساتھ ڈاؤن لوڈ ہو گیا!' : 'PDF downloaded successfully!', { id: 'report-toast' });
         } catch (error) {
             console.error('PDF Generation Error:', error);
-            toast.error('Failed to generate PDF. Check console for details.');
+            toast.error('Failed to generate PDF.', { id: 'report-toast' });
         }
     };
 
@@ -289,6 +321,30 @@ const MedicineList = () => {
         if (!cost || !sale) return 0;
         const profit = parseFloat(sale) - parseFloat(cost);
         return ((profit / parseFloat(sale)) * 100).toFixed(1);
+    };
+
+    // Handler: Auto-calculate suggested sale price based on purchase price
+    const handlePurchasePriceChange = async (value) => {
+        setFormData({ ...formData, purchasePrice: value });
+
+        // Only auto-calculate if purchase price is valid and sale price is empty or user hasn't manually set it
+        if (value && parseFloat(value) > 0 && !formData.salePrice) {
+            try {
+                const res = await api.get('/medicine/suggested-price', {
+                    params: {
+                        purchasePrice: value,
+                        category: formData.category
+                    }
+                });
+
+                if (res.data.suggestedPrice) {
+                    setFormData(prev => ({ ...prev, purchasePrice: value, salePrice: res.data.suggestedPrice }));
+                }
+            } catch (err) {
+                // Silently fail - user can manually enter sale price
+                console.error('Failed to fetch suggested price:', err);
+            }
+        }
     };
 
     const handleSort = (key) => {
@@ -329,6 +385,8 @@ const MedicineList = () => {
         if (med) {
             setEditingMedicine(med);
             setShowNewBatchFields(false);
+            setSelectedCatalogItem(null);
+            setIsManualEntry(true); // Editing always uses manual mode
             setFormData({
                 name: med.name,
                 genericName: med.genericName || '',
@@ -348,11 +406,13 @@ const MedicineList = () => {
         } else {
             setEditingMedicine(null);
             setShowNewBatchFields(true); // Always show for new med
+            setSelectedCatalogItem(null);
+            setIsManualEntry(false); // Start with catalog search
             setFormData({
                 name: '', genericName: '', manufacturer: '', category: 'Tablet', minStock: 5, rackLocation: '', barcode: '',
                 medicineCode: '', globalMedicineId: '',
                 batchNumber: '', expiry: '', quantity: '', packing: '', purchasePrice: '', salePrice: '', mrp: '',
-                gst: 0, advanceTax: 0, saleTax: 0, discount: 0, salesman: '', supplier: '', supplierId: ''
+                gst: 0, advanceTax: 0, saleTax: 0, discount: 0, salesman: '', supplier: '', supplierId: '', perBox: 1, perStrip: 1
             });
         }
         setIsModalOpen(true);
@@ -361,6 +421,35 @@ const MedicineList = () => {
     const closeModal = () => {
         setIsModalOpen(false);
         setEditingMedicine(null);
+        setSelectedCatalogItem(null);
+        setIsManualEntry(false);
+    };
+
+    // Handle catalog item selection
+    const handleCatalogSelect = (item) => {
+        if (item) {
+            setSelectedCatalogItem(item);
+            setFormData({
+                ...formData,
+                name: item.name,
+                genericName: item.genericName || '',
+                manufacturer: item.manufacturer || '',
+                medicineCode: item.medicineCode || '',
+                category: item.category || 'Tablet',
+                gst: item.gst || 0,
+                advanceTax: item.advanceTax || 0,
+                saleTax: item.saleTax || 0,
+                globalMedicineId: item.source === 'global' ? item.globalMedicineId : item.globalMedicineId || ''
+            });
+        } else {
+            setSelectedCatalogItem(null);
+        }
+    };
+
+    // Handle manual entry mode
+    const handleManualEntry = () => {
+        setIsManualEntry(true);
+        setSelectedCatalogItem(null);
     };
 
     const openDetailsModal = (med) => {
@@ -375,6 +464,45 @@ const MedicineList = () => {
 
     const handleSubmit = (e) => {
         e.preventDefault();
+
+        // Validation for batch-specific fields
+        if (!editingMedicine || showNewBatchFields) {
+            // Validate Expiry Date is in the future
+            if (formData.expiry) {
+                const expiryDate = new Date(formData.expiry);
+                const today = new Date();
+                today.setHours(0, 0, 0, 0);
+                if (expiryDate < today) {
+                    toast.error('Expiry date must be in the future');
+                    return;
+                }
+            }
+
+            // Validate Quantity is positive integer
+            if (formData.quantity && (parseInt(formData.quantity) <= 0 || !Number.isInteger(parseFloat(formData.quantity)))) {
+                toast.error('Quantity must be a positive integer');
+                return;
+            }
+
+            // Validate Purchase Price and Sale Price are positive
+            if (formData.purchasePrice && parseFloat(formData.purchasePrice) < 0) {
+                toast.error('Purchase price must be non-negative');
+                return;
+            }
+
+            if (formData.salePrice && parseFloat(formData.salePrice) < 0) {
+                toast.error('Sale price must be non-negative');
+                return;
+            }
+
+            // Validate Sale Price >= Purchase Price
+            if (formData.purchasePrice && formData.salePrice) {
+                if (parseFloat(formData.salePrice) < parseFloat(formData.purchasePrice)) {
+                    toast.error('Sale price must be greater than or equal to purchase price');
+                    return;
+                }
+            }
+        }
 
         if (editingMedicine) {
             const updatePayload = {
@@ -450,6 +578,7 @@ const MedicineList = () => {
                     <h1 className="text-4xl font-black text-slate-900 tracking-tight flex items-center gap-3">
                         <Pill className="text-shifa-blue w-10 h-10" />
                         {t('medicines')}
+                        <ContextualHelp articleId="Smart Inventory Management" />
                     </h1>
                     <p className="text-slate-500 font-medium mt-1 ml-1 flex items-center gap-2">
                         {t('manageInventory')}
@@ -459,17 +588,17 @@ const MedicineList = () => {
                 </div>
 
                 <div className="flex items-center gap-3">
-                    {specialFilter === 'lowStock' && (
+                    {(specialFilter === 'lowStock' || specialFilter === 'outOfStock') && (
                         <motion.button
                             initial={{ opacity: 0, scale: 0.9 }}
                             animate={{ opacity: 1, scale: 1 }}
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
-                            onClick={handlePrintReorder}
+                            onClick={handlePrintStockReport}
                             className="bg-amber-100 text-amber-700 font-bold px-4 py-3.5 rounded-2xl flex items-center gap-2 hover:bg-amber-200 transition-colors"
                         >
                             <Printer className="w-5 h-5" />
-                            {isRtl ? 'آرڈر لسٹ پرنٹ کریں' : 'Print Reorder List'}
+                            {isRtl ? 'آرڈر لسٹ پرنٹ کریں' : specialFilter === 'outOfStock' ? 'Print Shortage List' : 'Print Reorder List'}
                         </motion.button>
                     )}
 
@@ -685,44 +814,99 @@ const MedicineList = () => {
                             </div>
 
                             <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-10 space-y-12">
-                                {/* Section 1: Core Identity */}
-                                <div className="space-y-6">
-                                    <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-                                        <div className="p-2 bg-shifa-blue/10 rounded-xl text-shifa-blue"><Tag className="w-5 h-5" /></div>
-                                        <h3 className="text-lg font-black text-slate-900 tracking-tight">Product Identity</h3>
-                                    </div>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">{t('medicineName')} *</label>
-                                            <input type="text" required value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 focus:ring-4 focus:ring-shifa-blue/5 transition-all font-bold" />
+                                {/* Catalog Search Section - Only for new medicines */}
+                                {!editingMedicine && !isManualEntry && (
+                                    <div className="space-y-6">
+                                        <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
+                                            <div className="p-2 bg-shifa-blue/10 rounded-xl text-shifa-blue"><Search className="w-5 h-5" /></div>
+                                            <h3 className="text-lg font-black text-slate-900 tracking-tight">Search Global Catalog</h3>
                                         </div>
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Barcode / SKU</label>
-                                            <div className="relative">
-                                                <ScanBarcode className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
-                                                <input type="text" value={formData.barcode} onChange={(e) => setFormData({ ...formData, barcode: e.target.value })} placeholder="Scan or type..." className="w-full pl-12 pr-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 transition-all font-bold" />
+                                        <CatalogSearch
+                                            onSelect={handleCatalogSelect}
+                                            onManualEntry={handleManualEntry}
+                                            selectedItem={selectedCatalogItem}
+                                        />
+                                    </div>
+                                )}
+
+                                {/* Section 1: Core Identity */}
+                                {(editingMedicine || isManualEntry || selectedCatalogItem) && (
+                                    <div className="space-y-6">
+                                        <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
+                                            <div className="p-2 bg-shifa-blue/10 rounded-xl text-shifa-blue"><Tag className="w-5 h-5" /></div>
+                                            <h3 className="text-lg font-black text-slate-900 tracking-tight">Product Identity</h3>
+                                        </div>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            <div className="space-y-2">
+                                                <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">{t('medicineName')} *</label>
+                                                <input
+                                                    type="text"
+                                                    required
+                                                    value={formData.name}
+                                                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                                                    className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 focus:ring-4 focus:ring-shifa-blue/5 transition-all font-bold"
+                                                    disabled={selectedCatalogItem && !isManualEntry}
+                                                    style={selectedCatalogItem && !isManualEntry ? { backgroundColor: '#f1f5f9', cursor: 'not-allowed' } : {}}
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Barcode / SKU</label>
+                                                <div className="relative">
+                                                    <ScanBarcode className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400" />
+                                                    <input type="text" value={formData.barcode} onChange={(e) => setFormData({ ...formData, barcode: e.target.value })} placeholder="Scan or type..." className="w-full pl-12 pr-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 transition-all font-bold" />
+                                                </div>
+                                            </div>
+                                            <div className="space-y-2">
+                                                <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Generic Name</label>
+                                                <input
+                                                    type="text"
+                                                    value={formData.genericName}
+                                                    onChange={(e) => setFormData({ ...formData, genericName: e.target.value })}
+                                                    placeholder="e.g. Paracetamol"
+                                                    className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 transition-all font-bold"
+                                                    disabled={selectedCatalogItem && !isManualEntry}
+                                                    style={selectedCatalogItem && !isManualEntry ? { backgroundColor: '#f1f5f9', cursor: 'not-allowed' } : {}}
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Manufacturer</label>
+                                                <input
+                                                    type="text"
+                                                    value={formData.manufacturer}
+                                                    onChange={(e) => setFormData({ ...formData, manufacturer: e.target.value })}
+                                                    placeholder="e.g. GSK"
+                                                    className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 transition-all font-bold"
+                                                    disabled={selectedCatalogItem && !isManualEntry}
+                                                    style={selectedCatalogItem && !isManualEntry ? { backgroundColor: '#f1f5f9', cursor: 'not-allowed' } : {}}
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Company / Medicine Code</label>
+                                                <input
+                                                    type="text"
+                                                    value={formData.medicineCode}
+                                                    onChange={(e) => setFormData({ ...formData, medicineCode: e.target.value })}
+                                                    placeholder="Code"
+                                                    className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 transition-all font-bold"
+                                                    disabled={selectedCatalogItem && !isManualEntry}
+                                                    style={selectedCatalogItem && !isManualEntry ? { backgroundColor: '#f1f5f9', cursor: 'not-allowed' } : {}}
+                                                />
+                                            </div>
+                                            <div className="space-y-2">
+                                                <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">{t('category')}</label>
+                                                <select
+                                                    value={formData.category}
+                                                    onChange={(e) => setFormData({ ...formData, category: e.target.value })}
+                                                    className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 focus:ring-4 focus:ring-shifa-blue/5 transition-all font-bold appearance-none"
+                                                    disabled={selectedCatalogItem && !isManualEntry}
+                                                    style={selectedCatalogItem && !isManualEntry ? { backgroundColor: '#f1f5f9', cursor: 'not-allowed' } : {}}
+                                                >
+                                                    {validCategories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                                                </select>
                                             </div>
                                         </div>
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Generic Name</label>
-                                            <input type="text" value={formData.genericName} onChange={(e) => setFormData({ ...formData, genericName: e.target.value })} placeholder="e.g. Paracetamol" className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 transition-all font-bold" />
-                                        </div>
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Manufacturer</label>
-                                            <input type="text" value={formData.manufacturer} onChange={(e) => setFormData({ ...formData, manufacturer: e.target.value })} placeholder="e.g. GSK" className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 transition-all font-bold" />
-                                        </div>
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Company / Medicine Code</label>
-                                            <input type="text" value={formData.medicineCode} onChange={(e) => setFormData({ ...formData, medicineCode: e.target.value })} placeholder="Code" className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 transition-all font-bold" />
-                                        </div>
-                                        <div className="space-y-2">
-                                            <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">{t('category')}</label>
-                                            <select value={formData.category} onChange={(e) => setFormData({ ...formData, category: e.target.value })} className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-blue/20 focus:ring-4 focus:ring-shifa-blue/5 transition-all font-bold appearance-none">
-                                                {validCategories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
-                                            </select>
-                                        </div>
                                     </div>
-                                </div>
+                                )}
 
                                 {/* Section 2: Storage & Logic */}
                                 <div className="space-y-6">
@@ -798,7 +982,7 @@ const MedicineList = () => {
                                                 </div>
                                                 <div className="space-y-2">
                                                     <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Purchase Price *</label>
-                                                    <input type="number" required={showNewBatchFields} value={formData.purchasePrice} onChange={(e) => setFormData({ ...formData, purchasePrice: e.target.value })} className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-green/20 transition-all font-bold text-shifa-green" />
+                                                    <input type="number" required={showNewBatchFields} value={formData.purchasePrice} onChange={(e) => handlePurchasePriceChange(e.target.value)} className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-green/20 transition-all font-bold text-shifa-green" />
                                                 </div>
                                                 <div className="space-y-2">
                                                     <div className="flex justify-between items-center mb-0.5">
@@ -846,7 +1030,7 @@ const MedicineList = () => {
                                         {!editingMedicine && !showNewBatchFields && ( // Only show if not editing and not adding new batch
                                             <div className="space-y-2">
                                                 <label className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Purchase Price *</label>
-                                                <input type="number" required value={formData.purchasePrice} onChange={(e) => setFormData({ ...formData, purchasePrice: e.target.value })} className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-green/20 transition-all font-bold text-shifa-green" />
+                                                <input type="number" required value={formData.purchasePrice} onChange={(e) => handlePurchasePriceChange(e.target.value)} className="w-full px-5 py-4 bg-slate-50 border border-transparent rounded-2xl focus:bg-white focus:border-shifa-green/20 transition-all font-bold text-shifa-green" />
                                             </div>
                                         )}
                                         {!editingMedicine && !showNewBatchFields && ( // Only show if not editing and not adding new batch

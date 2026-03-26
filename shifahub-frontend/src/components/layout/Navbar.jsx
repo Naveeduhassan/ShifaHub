@@ -4,7 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
     LayoutDashboard, Pill, ShoppingCart, Users, Truck, Bell, Settings,
     ChevronDown, Store, BarChart3, FileBarChart, Briefcase, RotateCcw,
-    ShieldAlert, Menu, X, CreditCard, Scale, Globe, Search, LogOut, Sparkles, BookOpen
+    ShieldAlert, Menu, X, CreditCard, Scale, Globe, LogOut, Sparkles, BookOpen
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSubscription } from '../../hooks/useSubscription';
@@ -170,15 +170,6 @@ const Navbar = ({ isAdmin, onMobileMenuOpen }) => {
                 {/* Right Side: Search & Profile */}
                 <div className="flex items-center gap-4 shrink-0">
 
-                    {/* Search (Desktop Only for Space) */}
-                    <div className="hidden xl:flex items-center relative group">
-                        <Search className={`absolute ${isRtl ? 'right-3' : 'left-3'} top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 group-focus-within:text-shifa-blue`} />
-                        <input
-                            type="text"
-                            placeholder={isRtl ? 'تلاش کریں...' : 'Search...'}
-                            className={`w-48 py-2 ${isRtl ? 'pr-9 pl-3' : 'pl-9 pr-3'} bg-slate-50 border border-transparent rounded-xl focus:bg-white focus:border-shifa-blue/20 focus:outline-none transition-all text-xs font-medium`}
-                        />
-                    </div>
 
                     <div className="h-8 w-px bg-slate-100 hidden sm:block" />
 
@@ -187,7 +178,7 @@ const Navbar = ({ isAdmin, onMobileMenuOpen }) => {
                         <motion.button
                             whileHover={{ scale: 1.05 }}
                             whileTap={{ scale: 0.95 }}
-                            onClick={() => window.location.href = isAdmin ? '/admin/payments' : '/dashboard/notifications'}
+                            onClick={() => window.location.href = isAdmin ? '/admin/notifications' : '/dashboard/notifications'}
                             className="p-2.5 text-slate-500 hover:bg-slate-50 rounded-xl transition-all relative group"
                         >
                             <Bell className="w-5 h-5 group-hover:text-shifa-blue transition-colors" />

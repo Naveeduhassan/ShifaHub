@@ -32,9 +32,10 @@ import {
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
-import Skeleton from '../../components/ui/Skeleton';
 import { toast } from 'react-hot-toast';
-import moment from 'moment';
+import ReportTabs from '../../components/reports/ReportTabs';
+import { format, formatDistanceToNow } from 'date-fns';
+
 import {
     BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell
 } from 'recharts';
@@ -132,6 +133,8 @@ const OperationalIntelligence = () => {
             className={`space-y-8 pb-12 ${isRtl ? 'font-urdu' : ''}`}
             dir={isRtl ? 'rtl' : 'ltr'}
         >
+            <ReportTabs />
+
             {/* Pro Header */}
             <div className="bg-slate-900 p-10 rounded-[3.5rem] text-white relative overflow-hidden shadow-2xl shadow-indigo-100">
                 <div className="absolute top-0 right-0 p-20 opacity-10 blur-3xl bg-indigo-500 w-96 h-96 rounded-full -mr-48 -mt-48" />
@@ -244,7 +247,7 @@ const OperationalIntelligence = () => {
                         <h3 className="text-2xl font-black text-slate-900 mb-10 tracking-tight">Sales Contribution Breakdown</h3>
                         <div className="h-[400px] w-full relative">
                             {chartsReady && (
-                                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0} aspect={1.5} debounce={200}>
+                                <ResponsiveContainer width="100%" aspect={1.5} minWidth={10} minHeight={10} debounce={200}>
                                     <BarChart data={performance}>
                                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                                         <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 10, fontWeight: 900 }} />
@@ -342,7 +345,8 @@ const OperationalIntelligence = () => {
                                 </div>
                                 <div>
                                     <h3 className="text-3xl font-black text-slate-900 italic tracking-tight">Shift Active</h3>
-                                    <p className="text-slate-400 font-black text-[10px] uppercase tracking-widest mt-1">Logged in since: {moment(currentShift.startTime).format('hh:mm A')}</p>
+                                    <p className="text-slate-400 font-black text-[10px] uppercase tracking-widest mt-1">Logged in since: {format(new Date(currentShift.startTime), 'hh:mm a')}</p>
+
                                 </div>
                             </div>
 
@@ -446,7 +450,11 @@ const OperationalIntelligence = () => {
                                     <div className="flex items-center gap-4 text-[10px] font-black text-slate-400 uppercase tracking-widest">
                                         <span className="flex items-center gap-2 font-black"><UserCheck className="w-4 h-4 text-indigo-400" /> {log.staffId?.name}</span>
                                         <span className="w-1 h-1 bg-slate-300 rounded-full" />
-                                        <span className="flex items-center gap-2 border-l border-slate-200 pl-4 font-black"><Clock className="w-4 h-4" /> {moment(log.timestamp).fromNow()}</span>
+                                        <span className="flex items-center gap-2 border-l border-slate-200 pl-4 font-black">
+                                            <Clock className="w-4 h-4" />
+                                            {log.createdAt ? formatDistanceToNow(new Date(log.createdAt), { addSuffix: true }) : 'N/A'}
+                                        </span>
+
                                     </div>
                                     <p className="text-slate-600 font-bold text-sm mt-4 bg-white/50 p-4 rounded-2xl border border-slate-100 inline-block">{log.details}</p>
                                 </div>

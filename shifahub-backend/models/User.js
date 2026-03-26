@@ -34,6 +34,12 @@ const UserSchema = new mongoose.Schema({
     type: mongoose.Schema.Types.ObjectId,
     ref: 'Store',
     default: null, // Super Admin has null
+    index: true,
+  },
+
+  hasCompletedOnboarding: {
+    type: Boolean,
+    default: false
   },
   permissions: {
     type: [String],
@@ -104,10 +110,59 @@ const UserSchema = new mongoose.Schema({
     type: Date,
     default: null
   },
+  // ─── Security Fields ───
+  failedLoginAttempts: {
+    type: Number,
+    default: 0
+  },
+  lockUntil: {
+    type: Date,
+    default: null
+  },
+  lastLoginAt: {
+    type: Date,
+    default: null
+  },
+  lastLoginIP: {
+    type: String,
+    default: null
+  },
+  lastLoginDevice: {
+    type: String,
+    default: null
+  },
+  knownIPs: {
+    type: [String],
+    default: []
+  },
+  knownDevices: {
+    type: [String],
+    default: []
+  },
+  twoFactorEnabled: {
+    type: Boolean,
+    default: false
+  },
+  twoFactorSecret: {
+    type: String,
+    select: false,
+    default: null
+  },
+  securityScore: {
+    type: Number,
+    default: 100,     // 100 = fully trusted, decreases with anomalies
+    min: 0,
+    max: 100
+  },
   createdAt: {
     type: Date,
     default: Date.now,
   },
+});
+
+// Virtual: check if account is currently locked
+UserSchema.virtual('isLocked').get(function () {
+  return !!(this.lockUntil && this.lockUntil > new Date());
 });
 
 // Hash password before saving

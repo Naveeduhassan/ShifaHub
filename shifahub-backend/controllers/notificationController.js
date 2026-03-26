@@ -85,3 +85,40 @@ export const markAllRead = async (req, res) => {
         res.status(500).send('Server Error');
     }
 };
+
+// Delete a single notification
+export const deleteNotification = async (req, res) => {
+    try {
+        const notif = await Notification.findById(req.params.id);
+        if (!notif) return res.status(404).json({ msg: 'Notification not found' });
+
+        // Ensure the current user is allowed to delete this
+        const allowed = (notif.recipientId && notif.recipientId.toString() === req.user.id)
+            || (notif.role && notif.role === req.user.role)
+            || (!notif.recipientId && !notif.role && notif.storeId && req.user.storeId && notif.storeId.toString() === req.user.storeId);
+
+        if (!allowed) return res.status(403).json({ msg: 'Not allowed' });
+
+        await Notification.findByIdAndDelete(req.params.id);
+        res.json({ msg: 'Notification deleted' });
+    } catch (err) {
+        console.error('Delete Notification Error:', err.message);
+        res.status(500).send('Server Error');
+    }
+};
+
+// Bulk delete notifications (e.g., all read notifications for this user)
+export const deleteNotifications = async (req, res) => {
+    try {
+        const { type } = req.query; // optional: 'read' to only delete read ones
+        const baseQuery = baseQueryForUser(req.user);
+
+        const query = type === 'read' ? { ...baseQuery, read: true } : baseQuery;
+
+        const result = await Notification.deleteMany(query);
+        res.json({ msg: `${result.deletedCount} notifications deleted`, count: result.deletedCount });
+    } catch (err) {
+        console.error('Bulk Delete Notifications Error:', err.message);
+        res.status(500).send('Server Error');
+    }
+};

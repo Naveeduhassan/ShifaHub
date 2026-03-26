@@ -79,13 +79,26 @@ export const addStaff = async (req, res) => {
     try {
         const existing = await User.findOne({ email });
         if (existing) {
-            return res.status(400).json({ msg: 'Email already registered' });
+            if (existing.storeId && existing.storeId.toString() === storeId.toString()) {
+                if (!existing.isActive) {
+                    return res.status(400).json({
+                        msg: 'This email belongs to a previous staff member who was removed. You can reactivate them from the inactive staff list (coming soon) or contact support.',
+                        code: 'INACTIVE_STAFF_EXISTS'
+                    });
+                }
+                return res.status(400).json({ msg: 'This staff member is already in your active list.' });
+            }
+            return res.status(400).json({ msg: 'This email is already registered with another store/account.' });
         }
 
         // Check duplicate Employee ID within store
         if (employeeId) {
             const existingId = await User.findOne({ storeId, employeeId });
-            if (existingId) return res.status(400).json({ msg: `Staff ID ${employeeId} is already assigned.` });
+            if (existingId) {
+                return res.status(400).json({
+                    msg: `Staff ID ${employeeId} is already assigned to ${existingId.name}.`
+                });
+            }
         }
 
         const staff = new User({
@@ -129,7 +142,13 @@ export const addStaff = async (req, res) => {
 
 // ✅ Update Staff Member (Owner only)
 export const updateStaff = async (req, res) => {
+    const errors = validationResult(req);
+    if (!errors.isEmpty()) {
+        return res.status(400).json({ errors: errors.array() });
+    }
+
     const { id } = req.params;
+
     const { name, email, permissions, isActive } = req.body;
     const storeId = req.storeId;
 

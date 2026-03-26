@@ -61,6 +61,17 @@ const PaymentSchema = new mongoose.Schema({
         trim: true,
         lowercase: true
     },
+    proofHash: {
+        type: String, // SHA-256 hash of the uploaded screenshot
+        sparse: true
+    },
+    isHighRisk: {
+        type: Boolean,
+        default: false
+    },
+    riskReason: {
+        type: String
+    },
     createdAt: {
         type: Date,
         default: Date.now

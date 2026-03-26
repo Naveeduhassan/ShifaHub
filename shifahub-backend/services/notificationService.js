@@ -5,7 +5,7 @@ import { sendEmail, getTemplate } from './emailService.js';
 
 /**
  * Create a notification and optionally send email to recipient
- * opts: { storeId, recipientId, role, type, title, message, actionUrl, severity, sendEmail }
+ * opts: { storeId, recipientId, role, type, title, message, actionUrl, severity, sendEmail, forceEmail, ccSuperAdmin }
  */
 export const createNotification = async (opts = {}) => {
   try {
@@ -42,22 +42,41 @@ export const createNotification = async (opts = {}) => {
       read: false
     });
 
-    // If recipientId found, fetch user email and send
+    // Send email to recipient
     if (opts.sendEmail !== false) {
       try {
-        const user = opts.recipientId ? await User.findById(opts.recipientId) : null;
-        if (user && user.email) {
-          const template = getTemplate(opts.type, notif);
-          await sendEmail(user.email, template.subject, notif.message, template.html);
+        let recipientEmail = null;
+
+        if (opts.recipientId) {
+          const user = await User.findById(opts.recipientId);
+          if (user && user.email) recipientEmail = user.email;
+        } else if (opts.storeId) {
+          // If no specific recipient, send to store owner
+          const store = await Store.findById(opts.storeId);
+          if (store && store.ownerEmail) recipientEmail = store.ownerEmail;
+          else if (store && store.ownerId) {
+            const owner = await User.findById(store.ownerId);
+            if (owner && owner.email) recipientEmail = owner.email;
+          }
         }
 
-        // Notify Super Admins (if not the recipient)
-        const superAdmins = await User.find({ role: 'superAdmin', isActive: true });
-        for (const admin of superAdmins) {
-          if (admin.email && admin._id.toString() !== opts.recipientId?.toString()) {
-            const template = getTemplate(opts.type, notif);
-            const adminSubject = `[System Alert] ${template.subject}`;
-            await sendEmail(admin.email, adminSubject, notif.message, template.html);
+        if (recipientEmail) {
+          const template = getTemplate(opts.type, { ...notif.toObject(), ...opts });
+          await sendEmail(recipientEmail, template.subject, notif.message, template.html);
+        }
+
+        // ✅ Smarter CC Logic for Super Admins
+        const adminRelevantTypes = ['payment_received', 'payment-received', 'system', 'info', 'subscription_expiring', 'trial_ended'];
+
+        if ((adminRelevantTypes.includes(opts.type) || opts.ccSuperAdmin) && opts.type !== 'daily-report' && opts.type !== 'monthly-report') {
+          const superAdmins = await User.find({ role: 'superAdmin', isActive: true });
+          for (const admin of superAdmins) {
+            // Don't sent twice if the recipient IS a super admin
+            if (admin.email && admin._id.toString() !== opts.recipientId?.toString()) {
+              const template = getTemplate(opts.type, { ...notif.toObject(), ...opts });
+              const adminSubject = `[System Alert] ${template.subject}`;
+              await sendEmail(admin.email, adminSubject, notif.message, template.html);
+            }
           }
         }
       } catch (emailErr) {

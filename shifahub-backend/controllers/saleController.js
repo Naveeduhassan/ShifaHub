@@ -12,18 +12,25 @@ import PDFDocument from 'pdfkit';
 import path from 'path';
 import Store from '../models/Store.js';
 
-// ✅ Create Sale (FIFO Batch Management)
+// ✅ Create Sale (FIFO Batch Management) - OPTIMIZED
 export const createSale = async (req, res) => {
     const { customerName, customerEmail, customerPhone, customerId, items, paidAmount, paymentMethod = 'cash', discountAmount = 0, discountPercentage = 0, paymentStatus = 'Paid', doctorName, patientDetails, notes, taxAmount = 0, paymentReference } = req.body;
     const { storeId, id: userId } = req.user;
 
+    const session = await mongoose.startSession();
+    session.startTransaction();
+
     try {
-        const store = await Store.findById(storeId);
+        const store = await Store.findById(storeId).session(session);
         const isRtl = store?.language === 'ur';
 
         if (!items?.length) throw new Error('Items required');
         if (paidAmount === undefined || paidAmount < 0) throw new Error('Valid paid amount required');
 
+        // Fetch all medicines in one go to reduce DB roundtrips
+        const medicineIds = items.map(item => item.medicineId);
+        const medicines = await Medicine.find({ _id: { $in: medicineIds }, storeId }).session(session);
+        const medicineMap = new Map(medicines.map(m => [m._id.toString(), m]));
 
         let subtotal = 0;
         let totalGstAmount = 0;
@@ -33,28 +40,25 @@ export const createSale = async (req, res) => {
 
         // Process each requested item
         for (const reqItem of items) {
-            const medicine = await Medicine.findOne({ _id: reqItem.medicineId, storeId });
+            const medicine = medicineMap.get(reqItem.medicineId);
             if (!medicine) throw new Error(`Medicine not found (ID: ${reqItem.medicineId})`);
 
-            // ✅ Flexible Unit Conversion
-            const { unit = 'tablet' } = reqItem; // Default to base unit if not specified
+            // Flexible Unit Conversion
+            const { unit = 'tablet' } = reqItem;
             const { perBox = 1, perStrip = 1 } = medicine.packing || {};
             const totalBaseFactor = perBox * perStrip;
 
-            let qtyNeededInBase = reqItem.quantity; // Default assumption: quantity is in base units
-
-            // Convert Input Quantity to Base Units (Tablets)
-            if (unit === 'box' || unit === medicine.packing?.unit?.toLowerCase()) {
-                qtyNeededInBase = reqItem.quantity * totalBaseFactor;
-            } else if (unit === 'strip' || unit === medicine.packing?.subUnit?.toLowerCase()) {
-                qtyNeededInBase = reqItem.quantity * perStrip;
-            }
+            let qtyNeededInBase = reqItem.unit === 'box' || reqItem.unit === medicine.packing?.unit?.toLowerCase()
+                ? reqItem.quantity * totalBaseFactor
+                : (reqItem.unit === 'strip' || reqItem.unit === medicine.packing?.subUnit?.toLowerCase()
+                    ? reqItem.quantity * perStrip
+                    : reqItem.quantity);
 
             if (medicine.totalStock < qtyNeededInBase) {
-                throw new Error(`Insufficient stock for ${medicine.name}. Available Base Units: ${medicine.totalStock}, Requested: ${qtyNeededInBase}`);
+                throw new Error(`Insufficient stock for ${medicine.name}.`);
             }
 
-            // FIFO Logic: Sort batches by expiry date (oldest first)
+            // FIFO Logic: Sort batches by expiry date
             const activeBatches = medicine.batches
                 .filter(b => b.quantity > 0)
                 .sort((a, b) => new Date(a.expiry) - new Date(b.expiry));
@@ -65,31 +69,18 @@ export const createSale = async (req, res) => {
                 if (remainingQtyToFill <= 0) break;
 
                 const take = Math.min(batch.quantity, remainingQtyToFill);
-
-                // Update the actual batch in the medicine document
-                const batchIndex = medicine.batches.findIndex(b => b._id.equals(batch._id));
-                if (batchIndex === -1) continue;
-
-                medicine.batches[batchIndex].quantity -= take;
+                const batchRef = medicine.batches.id(batch._id);
+                if (batchRef) batchRef.quantity -= take;
                 remainingQtyToFill -= take;
 
-                // ✅ Calculate Price for the "Taken" amount (in Base Units)
-                // Batch Price is typically for a BOX (the largest unit) or the purchase unit.
-                // We assume batch.salePrice is for the "Unit" (Box).
-                // So Base Price = batch.salePrice / totalBaseFactor.
-
                 const baseUnitPrice = batch.salePrice / (totalBaseFactor || 1);
-
-                // ✅ Profit Calculation Method Support
-                // Default: FIFO/FEFO uses batch purchase price. Average uses medicine global average.
                 let basePurchasePrice = batch.purchasePrice / (totalBaseFactor || 1);
+
                 if (store?.financialSettings?.profitCalculationMethod === 'Average' && medicine.averagePurchasePrice > 0) {
                     basePurchasePrice = medicine.averagePurchasePrice;
                 }
 
                 const lineGrossTotal = take * baseUnitPrice;
-
-                // ✅ Individual Tax Calculations (Effective at time of sale)
                 const gstRate = batch.gst || medicine.gst || 0;
                 const advanceTaxRate = batch.advanceTax || medicine.advanceTax || 0;
                 const saleTaxRate = batch.saleTax || medicine.saleTax || 0;
@@ -97,7 +88,6 @@ export const createSale = async (req, res) => {
                 const gstAmt = (lineGrossTotal * gstRate) / 100;
                 const advTaxAmt = (lineGrossTotal * advanceTaxRate) / 100;
                 const sTaxAmt = (lineGrossTotal * saleTaxRate) / 100;
-
                 const lineTaxTotal = gstAmt + advTaxAmt + sTaxAmt;
 
                 subtotal += lineGrossTotal;
@@ -109,25 +99,22 @@ export const createSale = async (req, res) => {
                     medicineId: medicine._id,
                     name: medicine.name,
                     batchNumber: batch.batchNumber,
-                    salePrice: baseUnitPrice, // Store Unit Price (per tablet)
+                    salePrice: baseUnitPrice,
                     purchasePrice: basePurchasePrice,
-                    quantity: take, // Storing Base Quantity (Tablets)
-                    unit: 'tablet', // Normalized to tablet for record keeping
-                    originalUnit: unit, // Track what they asked for
-                    taxRate: (gstRate + advanceTaxRate + saleTaxRate), // Aggregate Rate
-                    taxAmount: lineTaxTotal, // Aggregate Amount
-                    gstRate,
-                    advanceTaxRate,
-                    saleTaxRate,
-                    gstAmount: gstAmt,
-                    advanceTaxAmount: advTaxAmt,
-                    saleTaxAmount: sTaxAmt,
-                    total: lineGrossTotal, // This is gross. Grand total calculated later.
+                    quantity: take,
+                    unit: 'tablet',
+                    originalUnit: unit,
+                    taxRate: (gstRate + advanceTaxRate + saleTaxRate),
+                    taxAmount: lineTaxTotal,
+                    gstRate, advanceTaxRate, saleTaxRate,
+                    gstAmount: gstAmt, advanceTaxAmount: advTaxAmt, saleTaxAmount: sTaxAmt,
+                    total: lineGrossTotal,
                     expiry: batch.expiry
                 });
             }
 
-            // Add to sales history
+            // Update sales history & totalStock handled by pre-save hooks usually, 
+            // but we must ensure totalStock reflects our changes for subsequent items if any
             medicine.salesHistory.push({
                 date: new Date(),
                 quantity: reqItem.quantity,
@@ -135,26 +122,22 @@ export const createSale = async (req, res) => {
                 totalRevenue: reqItem.quantity * (medicine.currentSalePrice || 0)
             });
 
-            // Save the medicine updates
-            await medicine.save();
+            await medicine.save({ session });
 
-            // Low Stock Checks
+            // Notification: Don't await strictly to speed up response (or add to a list to process later)
             if (medicine.totalStock <= medicine.minStock && store?.notificationSettings?.lowStockAlerts !== false) {
-                try {
-                    await createNotification({
-                        storeId,
-                        recipientId: store?.ownerId,
-                        type: 'low-stock',
-                        title: isRtl ? 'اسٹاک کم ہے' : 'Low Stock Alert',
-                        message: `${medicine.name} is running low (Remaining: ${medicine.totalStock})`,
-                        actionUrl: '/dashboard/medicines',
-                        severity: 'warning'
-                    });
-                } catch (e) { /* ignore notification error */ }
+                createNotification({
+                    storeId, recipientId: store?.ownerId,
+                    type: 'low-stock',
+                    title: isRtl ? 'اسٹاک کم ہے' : 'Low Stock Alert',
+                    message: `${medicine.name} is running low.`,
+                    actionUrl: '/dashboard/medicines',
+                    severity: 'warning'
+                }).catch(() => { });
             }
         }
 
-        // Financials
+        // Logic continue for finances
         let discount = 0;
         if (discountPercentage > 0) {
             discount = (subtotal * discountPercentage) / 100;
@@ -163,20 +146,18 @@ export const createSale = async (req, res) => {
         }
 
         const totalTax = totalGstAmount + totalAdvanceTaxAmount + totalSaleTaxAmount;
-        const total = Math.max(0, subtotal + totalTax - discount);
-        const changeDue = Math.max(0, paidAmount - total);
+        const total = Math.round(Math.max(0, subtotal + totalTax - discount));
+        const changeDue = Math.max(0, Math.round(paidAmount) - total);
 
-        // ✅ Pro Feature: Credit Limit Check (LimitExceededError)
+        // ✅ Pro Feature: Credit Limit Check
         if (customerId && (paymentStatus === 'Credit' || paidAmount < total)) {
-            const customer = await Customer.findById(customerId);
-            // Use customer specific limit if > 0, otherwise fallback to store global limit
+            const customer = await Customer.findById(customerId).session(session);
             const effectiveLimit = (customer && customer.creditLimit > 0) ? customer.creditLimit : (store?.financialSettings?.creditSaleLimit || 0);
 
             if (effectiveLimit > 0) {
                 const newDebt = total - paidAmount;
                 const projectedBalance = (customer?.outstandingBalance || 0) + newDebt;
 
-                // Allow override if 'force' flag is sent, or throw error
                 if (projectedBalance > effectiveLimit && !req.body.forceCreditOverride) {
                     throw new Error(`LimitExceededError: Credit Limit is ${effectiveLimit}. Projected Balance: ${projectedBalance}. Manager override required.`);
                 }
@@ -184,7 +165,7 @@ export const createSale = async (req, res) => {
         }
 
         // Fetch user to get employeeId
-        const user = await User.findById(userId);
+        const user = await User.findById(userId).session(session);
 
         // Professional Snapshot: "Name (ID)" or "Name (Role)"
         let staffSnapshot = user?.name || 'Unknown';
@@ -224,29 +205,26 @@ export const createSale = async (req, res) => {
             paymentReference
         });
 
-        await sale.save();
+        await sale.save({ session });
 
         // --- Ledger & Customer Integration ---
         const { autoCreateCustomer } = req.body;
         let effectiveCustomerId = customerId;
 
-        // Auto-Link or Auto-Create Customer if name/phone provided but no ID
+        // Auto-Link or Auto-Create Customer
         if (!effectiveCustomerId && customerPhone && customerName && (customerName !== 'Guest')) {
             try {
-                // Professional Search: Match by phone first, then email if provided
                 let customer = await Customer.findOne({
                     storeId,
                     $or: [
                         { phone: customerPhone },
                         ...(customerEmail ? [{ email: customerEmail }] : [])
                     ]
-                });
+                }).session(session);
 
                 if (customer) {
                     effectiveCustomerId = customer._id;
                 } else if (autoCreateCustomer !== false) {
-                    // Only Auto-Create if enabled or not explicitly disabled
-                    // Typically for credit sales, we WANT a record
                     customer = new Customer({
                         storeId,
                         name: customerName,
@@ -254,29 +232,25 @@ export const createSale = async (req, res) => {
                         email: customerEmail,
                         customerType: (total > paidAmount) ? 'Credit' : 'Regular'
                     });
-                    await customer.save();
+                    await customer.save({ session });
                     effectiveCustomerId = customer._id;
                 }
 
                 if (effectiveCustomerId) {
-                    // Update sale with the found/created customer ID
                     sale.customerId = effectiveCustomerId;
-                    await sale.save();
+                    await sale.save({ session });
                 }
             } catch (custErr) {
-                console.error('Auto-Customer Creation/Linking Failed:', custErr.message);
+                console.error('Auto-Customer Failed:', custErr.message);
             }
         }
 
         if (effectiveCustomerId) {
             try {
-                const customer = await Customer.findById(effectiveCustomerId);
+                const customer = await Customer.findById(effectiveCustomerId).session(session);
                 if (customer) {
                     const balanceChange = total - paidAmount;
-
-                    const ledgerDescription = balanceChange > 0
-                        ? `Sale (Credit): ${sale.invoiceNumber}`
-                        : `Sale (Paid): ${sale.invoiceNumber}`;
+                    const ledgerDescription = balanceChange > 0 ? `Sale (Credit): ${sale.invoiceNumber}` : `Sale (Paid): ${sale.invoiceNumber}`;
 
                     const ledgerEntry = new CustomerLedger({
                         storeId,
@@ -291,37 +265,34 @@ export const createSale = async (req, res) => {
                         createdBy: userId,
                         date: new Date()
                     });
-                    await ledgerEntry.save();
+                    await ledgerEntry.save({ session });
 
-                    // Update Customer cache with real-time data
                     customer.outstandingBalance = (customer.outstandingBalance || 0) + balanceChange;
                     customer.totalPurchases += total;
                     customer.paidAmount += Math.min(total, paidAmount);
-                    customer.discount = (customer.discount || 0) + (discount || 0); // ✅ Fix: Track discount
+                    customer.discount = (customer.discount || 0) + (discount || 0);
                     customer.lastPurchaseDate = new Date();
 
-                    // Add to medicine history for the customer profile
                     sale.items.forEach(item => {
                         customer.medicineHistory.push({
-                            name: item.name,
-                            quantity: item.quantity,
-                            price: item.salePrice,
-                            date: new Date(),
+                            name: item.name, quantity: item.quantity,
+                            price: item.salePrice, date: new Date(),
                             invoiceNumber: sale.invoiceNumber
                         });
                     });
 
-                    // Update customer type if they have debt
                     if (customer.outstandingBalance > 0 && customer.customerType === 'Regular') {
                         customer.customerType = 'Credit';
                     }
 
-                    await customer.save();
+                    await customer.save({ session });
                 }
             } catch (ledgerErr) {
-                console.error('Ledger/Customer Update Failed:', ledgerErr.message);
+                console.error('Ledger Update Failed:', ledgerErr.message);
             }
         }
+
+        await session.commitTransaction();
 
         // ✅ Log Audit
         await logAudit({
@@ -337,12 +308,15 @@ export const createSale = async (req, res) => {
             msg: 'Sale recorded successfully',
             saleId: sale._id,
             invoiceNumber: sale.invoiceNumber,
-            sale: sale // Return full object so frontend can read salesmanEmployeeId
+            sale: sale
         });
 
     } catch (err) {
+        await session.abortTransaction();
         console.error('Sale Error:', err.message);
         res.status(400).json({ msg: err.message });
+    } finally {
+        session.endSession();
     }
 };
 
@@ -525,7 +499,15 @@ export const generateInvoicePDF = async (req, res) => {
             Store.findById(req.user.storeId)
         ]);
 
+        console.log(`PDF Request - SaleID: ${req.params.id}, UserStore: ${req.user.storeId}`);
+        if (sale) {
+            console.log(`Sale Found: ${sale._id}, SaleStore: ${sale.storeId._id}`);
+        } else {
+            console.log('Sale NOT found in DB');
+        }
+
         if (!sale || sale.storeId._id.toString() !== req.user.storeId) {
+            console.log('404 Triggered: Sale null or store mismatch');
             return res.status(404).json({ msg: 'Sale not found' });
         }
 
@@ -542,136 +524,114 @@ export const generateInvoicePDF = async (req, res) => {
         const drawInvoice = (startY, title) => {
             let y = startY;
 
-            // Header Box (Step 1)
-            doc.rect(30, y, 535, 65).fill('#f8fafc');
+            // Header (Modern Minimalist)
+            doc.fillColor('#000000').font('Helvetica-Bold').fontSize(22).text('SHIFAHUB', 40, y + 10);
+            doc.fontSize(9).font('Helvetica-Bold').text(title.toUpperCase(), 40, y + 35);
+            
+            doc.font('Helvetica').fillColor('#4a5568').fontSize(8);
+            doc.text(store?.name?.toUpperCase() || '', 40, y + 50);
+            doc.text(`${store?.address || ''}`, 40, y + 60, { width: 250 });
+            doc.text(`TEL: ${store?.phone || ''} | DL: ${store?.licenseNumber || ''}`, 40, y + 70);
 
-            // Add Logo if exists
-            if (store?.receiptSettings?.showLogo && store?.logoUrl) {
-                try {
-                    const logoPath = path.join(process.cwd(), store.logoUrl);
-                    doc.image(logoPath, 40, y + 10, { height: 45 });
-                    doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 100, y + 10);
-                    doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || 'Main Bazar Timergara'}`, 100, y + 30);
-                    doc.text(`Phone: ${store?.phone || '03XX-XXXXXXX'} | DL: ${store?.licenseNumber || 'DL-12345'} | NTN: ${store?.ntn || '1234567-8'}`, 100, y + 42);
-                } catch (logoErr) {
-                    doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
-                    doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || 'Main Bazar Timergara'}`, 40, y + 30);
-                    doc.text(`Phone: ${store?.phone || '03XX-XXXXXXX'} | Drug License: ${store?.licenseNumber || 'DL-12345'} | NTN: ${store?.ntn || '1234567-8'}`, 40, y + 42);
-                }
-            } else {
-                doc.fillColor('#1e293b').font('Helvetica-Bold').fontSize(18).text(store?.name || 'SHIFA HUB PHARMACY', 40, y + 10);
-                doc.fontSize(8).font('Helvetica').fillColor('#64748b').text(`${store?.address || 'Main Bazar Timergara'}`, 40, y + 30);
-                doc.text(`Phone: ${store?.phone || '03XX-XXXXXXX'} | Drug License: ${store?.licenseNumber || 'DL-12345'} | NTN: ${store?.ntn || '1234567-8'}`, 40, y + 42);
-            }
+            // Title Tag (Right Side)
+            doc.fillColor('#000000').font('Helvetica-Bold').fontSize(14).text('SALE INVOICE', 400, y + 10, { width: 150, align: 'right' });
+            doc.fontSize(9).fillColor('#4a5568').text(`INV-NO: ${sale.invoiceNumber || sale._id.toString().slice(-6).toUpperCase()}`, 400, y + 30, { width: 150, align: 'right' });
+            doc.text(`DATE: ${new Date(sale.createdAt).toLocaleDateString('en-GB')}`, 400, y + 42, { width: 150, align: 'right' });
 
-            // Title (Step 2)
-            doc.font('Helvetica-Bold').fontSize(12).fillColor('#1e293b').text('*** SALE INVOICE ***', 400, y + 10, { width: 150, align: 'right' });
-            doc.fontSize(10).fillColor('#64748b').text(title, 400, y + 25, { width: 150, align: 'right' });
-            y += 80;
+            // Header Line
+            doc.moveTo(30, y + 85).lineTo(565, y + 85).lineWidth(0.5).stroke('#000000');
+            y += 100;
 
-            // Info Grid (Step 3, 4, 5)
+            // Info Grid
             const col1 = 40;
             const col2 = 220;
             const col3 = 400;
 
-            doc.fontSize(8).fillColor('#94a3b8').font('Helvetica-Bold');
-            doc.text('BILL DETAILS', col1, y);
-            doc.text('CUSTOMER DETAILS', col2, y);
-            doc.text('STAFF DETAILS', col3, y);
+            doc.fontSize(8).fillColor('#000000').font('Helvetica-Bold');
+            doc.text('BILL TO', col1, y);
+            doc.text('PATIENT / DOCTOR', col2, y);
+            doc.text('STAFF', col3, y);
 
             y += 12;
-            doc.fontSize(9).fillColor('#1e293b').font('Helvetica');
-            // Step 3: Bill Details
-            doc.text(`Invoice No: S-${sale.invoiceNumber || sale._id.toString().slice(-6).toUpperCase()}`, col1, y);
-            doc.text(`Date: ${new Date(sale.createdAt).toLocaleDateString()}`, col1, y + 12);
-            doc.text(`Time: ${new Date(sale.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`, col1, y + 24);
+            doc.fontSize(9).fillColor('#4a5568').font('Helvetica');
+            
+            // Customer
+            doc.text(sale.customerName?.toUpperCase() || 'GUEST', col1, y);
+            doc.text(sale.customerPhone || '', col1, y + 12);
 
-            // Step 4: Customer Details
-            doc.text(`Customer Name: ${sale.customerName || 'Guest'}`, col2, y);
-            doc.text(`Phone: ${sale.customerPhone || '03XX-XXXXXXX'}`, col2, y + 12);
-            if (sale.customerId) {
-                doc.text(`Customer ID: C-${sale.customerId._id?.toString().slice(-4).toUpperCase() || 'N/A'}`, col2, y + 24);
-            } else if (sale.doctorName) {
-                doc.font('Helvetica-Bold').text(`Doctor: ${sale.doctorName}`, col2, y + 24);
-                doc.font('Helvetica');
+            // Patient/Doctor
+            if (sale.doctorName) {
+                doc.text(`DR: ${sale.doctorName.toUpperCase()}`, col2, y);
             }
-
-            // Step 5: Staff Details
-            doc.text(`Served By: ${sale.salesmanName || 'Admin'}`, col3, y);
-            doc.text(`Staff ID: ${sale.salesmanEmployeeId || 'OWNER'}`, col3, y + 12);
             if (sale.patientDetails?.age || sale.patientDetails?.gender) {
                 const age = sale.patientDetails?.age ? `${sale.patientDetails.age}Y` : '';
                 const gender = sale.patientDetails?.gender || '';
-                doc.text(`Patient: ${age} ${gender}`, col3, y + 24);
-            } else {
-                doc.text(`Role: Cashier`, col3, y + 24);
+                doc.text(`PT: ${age} ${gender}`, col2, y + 12);
             }
 
-            y += 55;
+            // Staff
+            doc.text(sale.salesmanName?.toUpperCase() || 'ADMIN', col3, y);
+            doc.text(`ID: ${sale.salesmanEmployeeId || 'OWNER'}`, col3, y + 12);
 
-            // Items Table (Step 6)
-            doc.rect(30, y, 535, 20).fill('#1e293b');
-            doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(8);
-            doc.text('MEDICINE', 40, y + 6);
+            y += 45;
+
+            // Items Table Header
+            doc.rect(30, y, 535, 20).fill('#f8fafc');
+            doc.fillColor('#000000').font('Helvetica-Bold').fontSize(8);
+            doc.text('MEDICINE DESCRIPTION', 40, y + 6);
             doc.text('BATCH', 180, y + 6);
             doc.text('EXPIRY', 250, y + 6);
             doc.text('QTY', 310, y + 6, { width: 30, align: 'center' });
             doc.text('RATE', 350, y + 6, { width: 50, align: 'right' });
-            doc.text('DISC', 410, y + 6, { width: 40, align: 'right' });
+            doc.text('TAX', 410, y + 6, { width: 40, align: 'right' });
             doc.text('TOTAL', 460, y + 6, { width: 90, align: 'right' });
 
-            y += 25;
-            doc.fillColor('#1e293b').font('Helvetica').fontSize(9);
+            doc.moveTo(30, y + 20).lineTo(565, y + 20).lineWidth(0.5).stroke('#000000');
+            
+            y += 28;
+            doc.fillColor('#4a5568').font('Helvetica').fontSize(9);
             sale.items.forEach((item, i) => {
-                if (i > 0) doc.moveTo(35, y - 2).lineTo(560, y - 2).strokeColor('#f1f5f9').stroke();
-
-                doc.text(item.name, 40, y, { width: 135 });
+                if (y > 750) { doc.addPage(); y = 50; }
+                
+                doc.fillColor('#000000').text(item.name.toUpperCase(), 40, y, { width: 135 });
+                doc.fillColor('#4a5568');
                 doc.text(item.batchNumber, 180, y);
                 doc.text(item.expiry ? new Date(item.expiry).toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' }) : '-', 250, y);
                 doc.text(item.quantity.toString(), 310, y, { width: 30, align: 'center' });
                 doc.text(item.salePrice.toLocaleString(), 350, y, { width: 50, align: 'right' });
 
-                // Detailed Tax in DISC column or similar? Let's use the space effectively.
-                const taxPerc = `G:${item.gstRate || 0}% A:${item.advanceTaxRate || 0}%`;
-                doc.fontSize(7).fillColor('#64748b').text(taxPerc, 410, y, { width: 45, align: 'right' });
-                doc.fontSize(9).fillColor('#1e293b');
+                const totalTax = (item.gstAmount || 0) + (item.advanceTaxAmount || 0);
+                doc.text(totalTax.toLocaleString(), 410, y, { width: 40, align: 'right' });
 
-                doc.text(item.total.toLocaleString(), 460, y, { width: 90, align: 'right' });
-                y += 18;
+                doc.fillColor('#000000').font('Helvetica-Bold').text(item.total.toLocaleString(), 460, y, { width: 90, align: 'right' });
+                
+                doc.moveTo(30, y + 15).lineTo(565, y + 15).lineWidth(0.1).stroke('#e2e8f0');
+                doc.font('Helvetica');
+                y += 22;
             });
 
-            // Bill Summary (Step 7)
-            y += 5;
-            doc.moveTo(350, y).lineTo(560, y).strokeColor('#1e293b').stroke();
+            // Bill Summary
             y += 10;
+            if (y > 650) { doc.addPage(); y = 50; }
 
             const drawSummaryRow = (label, value, isBold = false) => {
-                if (isBold) doc.font('Helvetica-Bold');
-                else doc.font('Helvetica');
+                doc.fillColor(isBold ? '#000000' : '#4a5568');
+                if (isBold) doc.font('Helvetica-Bold'); else doc.font('Helvetica');
                 doc.text(label, 320, y, { width: 150, align: 'right' });
                 doc.text(value, 480, y, { width: 80, align: 'right' });
-                y += 15;
+                y += 16;
             };
 
-            drawSummaryRow('Sub Total:', sale.subtotal.toLocaleString());
-            if (sale.discountAmount > 0) {
-                const perc = sale.discountPercentage?.toFixed(2) || '0';
-                drawSummaryRow(`Discount (${perc}%):`, `-${sale.discountAmount.toLocaleString()}`);
-            }
-            if (sale.gstAmount > 0) drawSummaryRow('GST Total:', sale.gstAmount.toLocaleString());
-            if (sale.advanceTaxAmount > 0) drawSummaryRow('Advance Tax:', sale.advanceTaxAmount.toLocaleString());
-            if (sale.saleTaxAmount > 0) drawSummaryRow('Sale Tax:', sale.saleTaxAmount.toLocaleString());
-            if (sale.taxAmount > 0 && !sale.gstAmount && !sale.advanceTaxAmount && !sale.saleTaxAmount) {
-                drawSummaryRow('Tax Total:', sale.taxAmount.toLocaleString());
-            }
-            if (sale.taxAmount > 0 && !sale.gstAmount) {
-                // If there's tax but no specific GST, show GST (0.00) to keep user happy
-                drawSummaryRow('GST (0%):', '0.00');
-            }
-            drawSummaryRow('Grand Total:', `PKR ${sale.total.toLocaleString()}`, true);
+            drawSummaryRow('SUBTOTAL', sale.subtotal.toLocaleString());
+            if (sale.discountAmount > 0) drawSummaryRow('DISCOUNT', `-${sale.discountAmount.toLocaleString()}`);
+            if (sale.taxAmount > 0) drawSummaryRow('TOTAL TAX', sale.taxAmount.toLocaleString());
+            
+            doc.moveTo(350, y).lineTo(565, y).lineWidth(0.5).stroke('#000000');
+            y += 8;
+            drawSummaryRow('GRAND TOTAL', `PKR ${sale.total.toLocaleString()}`, true);
 
-            y += 2;
-            drawSummaryRow('Paid Amount:', `${sale.paidAmount.toLocaleString()}`);
+            y += 4;
+            drawSummaryRow('PAID AMOUNT', `${sale.paidAmount.toLocaleString()}`);
             const balance = Math.max(0, sale.total - sale.paidAmount);
             if (balance > 0) {
                 doc.fillColor('#ef4444');
@@ -706,7 +666,8 @@ export const generateInvoicePDF = async (req, res) => {
             // Footer (Step 11)
             y += 10;
             doc.fontSize(8).fillColor('#64748b').text('Thank You for Your Trust', 400, y - 5, { width: 160, align: 'right' });
-            doc.font('Helvetica-Bold').text('Powered by ShifaHub', 400, y + 5, { width: 160, align: 'right' });
+            doc.font('Helvetica-Bold').text('Powered by ShifaHub', 400, y + 4, { width: 160, align: 'right' });
+            doc.fillColor('#cbd5e1').fontSize(6).font('Helvetica').text('SOFTWARE BY : NH TECHLABS', 400, y + 14, { width: 160, align: 'right' });
 
             return y + 25;
         };
@@ -1022,6 +983,39 @@ export const deleteSale = async (req, res) => {
         res.json({ msg: 'Sale cancelled and deleted' });
     } catch (err) {
         console.error('Delete Error:', err.message);
+        res.status(500).json({ msg: 'Server error' });
+    }
+};
+
+// ✅ Get Today's Sales Stats (Count & Total)
+export const getTodayStats = async (req, res) => {
+    const { storeId } = req.user;
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    const endOfToday = new Date();
+    endOfToday.setHours(23, 59, 59, 999);
+
+    try {
+        const stats = await Sale.aggregate([
+            {
+                $match: {
+                    storeId: new mongoose.Types.ObjectId(storeId),
+                    createdAt: { $gte: startOfToday, $lte: endOfToday }
+                }
+            },
+            {
+                $group: {
+                    _id: null,
+                    count: { $sum: 1 },
+                    totalRevenue: { $sum: "$total" }
+                }
+            }
+        ]);
+
+        res.json(stats[0] || { count: 0, totalRevenue: 0 });
+    } catch (err) {
+        console.error('Today Stats Error:', err.message);
         res.status(500).json({ msg: 'Server error' });
     }
 };

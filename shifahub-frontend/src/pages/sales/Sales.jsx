@@ -26,7 +26,8 @@ import {
     History,
     AlertCircle,
     ShoppingBag,
-    Zap
+    Zap,
+    FileText as FileTextIcon
 } from 'lucide-react';
 
 import { useTranslation } from 'react-i18next';
@@ -43,6 +44,7 @@ import PermissionGuard from '../../components/shared/PermissionGuard';
 import { PERMISSIONS } from '../../constants/permissions';
 import { printRecord } from '../../utils/receiptGenerator';
 import { printStandardInvoice } from '../../utils/standardInvoiceGenerator';
+import ContextualHelp from '../../components/help/ContextualHelp';
 
 
 const Sales = () => {
@@ -73,6 +75,7 @@ const Sales = () => {
     const [activeTab, setActiveTab] = useState(location.state?.tab || 'pos');
     const [saleToPrint, setSaleToPrint] = useState(null); // Dynamic print target
     const [showScanner, setShowScanner] = useState(false);
+    const [isGuestMode, setIsGuestMode] = useState(true);
 
 
     // Fetch store info for receipt header
@@ -83,6 +86,44 @@ const Sales = () => {
             return res.data;
         }
     });
+
+    // Batch 3: Daily Stats (Real-time counter)
+    const { data: dailyStats } = useQuery({
+        queryKey: ['sales-stats-today'],
+        queryFn: async () => {
+            const res = await api.get('/sale/stats/today');
+            return res.data;
+        },
+        refetchInterval: 30000 // Refetch every 30s
+    });
+
+    // Batch 3: Top Sellers (Quick Add Bar)
+    const { data: topSellers } = useQuery({
+        queryKey: ['medicine-top-sellers'],
+        queryFn: async () => {
+            const res = await api.get('/medicine/top-sellers');
+            return res.data;
+        }
+    });
+
+    // Batch 3: Recent Customers (Local Persistence)
+    const [recentCustomers, setRecentCustomers] = useState([]);
+    useEffect(() => {
+        const saved = localStorage.getItem('shifahub_recent_customers');
+        if (saved) {
+            try { setRecentCustomers(JSON.parse(saved).slice(0, 5)); } catch (e) { }
+        }
+    }, []);
+
+    const addToRecentCustomers = (customer) => {
+        if (!customer?._id) return;
+        setRecentCustomers(prev => {
+            const filtered = prev.filter(c => c._id !== customer._id);
+            const updated = [customer, ...filtered].slice(0, 5);
+            localStorage.setItem('shifahub_recent_customers', JSON.stringify(updated));
+            return updated;
+        });
+    };
 
     // Sync tab with location state
     useEffect(() => {
@@ -98,6 +139,7 @@ const Sales = () => {
     const [notes, setNotes] = useState('');
     const [paymentReference, setPaymentReference] = useState('');
     const [showProDetails, setShowProDetails] = useState(false); // Collapsible toggle
+    const [activeQtyItem, setActiveQtyItem] = useState(null); // For Quick Quantity Numpad {id, batch, unit}
 
     // Fetch Medicines for Search
     const { data: medicines } = useQuery({
@@ -202,6 +244,7 @@ const Sales = () => {
                     ? { ...item, quantity: item.quantity + 1 }
                     : item
             ));
+            toast.success(isRtl ? `${med.name} کی مقدار بڑھا دی گئی ہے` : `${med.name} quantity updated in cart`);
         } else {
             setCart([...cart, {
                 ...med,
@@ -219,6 +262,41 @@ const Sales = () => {
         }
         setSearchTerm('');
     };
+
+    // --- Persistence & Sync ---
+    // Load cart on mount
+    useEffect(() => {
+        const savedCart = localStorage.getItem('shifahub_pending_cart');
+        if (savedCart) {
+            try {
+                setCart(JSON.parse(savedCart));
+            } catch (e) {
+                console.error("Failed to parse saved cart", e);
+            }
+        }
+    }, []);
+
+    // Save cart on change
+    useEffect(() => {
+        localStorage.setItem('shifahub_pending_cart', JSON.stringify(cart));
+
+        // Smart Pre-fill: If paidAmount is empty or matches previous netAmount, auto-update it
+        // We'll calculate netAmount locally here for the sync
+        const currentTotalAmount = cart.reduce((sum, item) => sum + (item.salePrice * item.quantity), 0);
+        const currentTotalTax = cart.reduce((sum, item) => {
+            const itemTotal = item.salePrice * item.quantity;
+            const taxRate = (item.gst || 0) + (item.advanceTax || 0) + (item.saleTax || 0);
+            return sum + (itemTotal * taxRate / 100);
+        }, 0);
+        let disc = 0;
+        if (discountPercentage > 0) disc = ((currentTotalAmount + currentTotalTax) * discountPercentage) / 100;
+        else disc = parseFloat(discountAmount) || 0;
+        const currentNetAmount = Math.round(Math.max(0, currentTotalAmount + currentTotalTax - disc));
+
+        if (paidAmount === '' || parseFloat(paidAmount) === 0 || isGuestMode) {
+            setPaidAmount(currentNetAmount.toString());
+        }
+    }, [cart, discountAmount, discountPercentage, isGuestMode]);
 
     const handleScan = async (decodedText) => {
         try {
@@ -298,7 +376,8 @@ const Sales = () => {
         discount = parseFloat(discountAmount) || 0;
     }
 
-    const netAmount = Math.max(0, totalAmount + totalTax - discount);
+    // Final Payable Amount (Rounded for professional cash handling)
+    const netAmount = Math.round(Math.max(0, totalAmount + totalTax - discount));
 
     // Keyboard Shortcuts
     useEffect(() => {
@@ -318,8 +397,15 @@ const Sales = () => {
                 e.preventDefault();
                 setCart([]);
             }
-            // Escape to blur search
+            // Space to start new sale when receipt is showing
+            if (e.key === ' ' && showReceipt) {
+                e.preventDefault();
+                setShowReceipt(false);
+                resetForm();
+            }
+            // Escape to blur and clear search
             if (e.key === 'Escape') {
+                if (showReceipt) setShowReceipt(false);
                 document.activeElement.blur();
                 setSearchTerm('');
             }
@@ -374,10 +460,25 @@ const Sales = () => {
             setLastSale(res.data.sale);
             setShowReceipt(true);
             resetForm();
+            localStorage.removeItem('shifahub_pending_cart');
+
+            // Success Sound
+            try {
+                const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2013/2013-preview.mp3'); // POS success sound
+                audio.volume = 0.4;
+                audio.play();
+            } catch (e) { console.error("Sound play failed", e); }
 
             // Pro Tip: Auto-trigger print if enabled
             if (autoPrint) {
                 handlePrint(res.data.sale);
+            }
+
+            // Sync Stats & Recent Customers
+            queryClient.invalidateQueries({ queryKey: ['sales-stats-today'] });
+            if (customerId) {
+                const selectedCust = { _id: customerId, name: customerName, phone: customerPhone };
+                addToRecentCustomers(selectedCust);
             }
         },
         onError: (error) => {
@@ -428,8 +529,8 @@ const Sales = () => {
             autoCreateCustomer,
             subtotal: parseFloat(totalAmount) || 0,
             taxAmount: parseFloat(totalTax) || 0,
-            total: parseFloat(netAmount) || 0,
-            paidAmount: (paidAmount === '' || isNaN(parseFloat(paidAmount))) ? netAmount : parseFloat(paidAmount),
+            total: Math.round(netAmount),
+            paidAmount: (paidAmount === '' || isNaN(parseFloat(paidAmount))) ? Math.round(netAmount) : parseFloat(paidAmount),
             discountAmount: discount,
             discountPercentage: discountPercentage,
             paymentMethod,
@@ -496,9 +597,33 @@ const Sales = () => {
                 className="flex-1 flex flex-col min-w-0 overflow-auto"
             >
                 <div className="mb-8">
-                    <h1 className="text-4xl font-black text-slate-900 tracking-tight flex items-center gap-3">
-                        <ShoppingCart className="text-shifa-blue w-10 h-10" />
-                        {t('sales', 'Sales & POS')}
+                    <h1 className="text-4xl font-black text-slate-900 tracking-tight flex items-center justify-between w-full">
+                        <div className="flex items-center gap-3">
+                            <ShoppingCart className="text-shifa-blue w-10 h-10" />
+                            {t('sales', 'Sales & POS')}
+                            <ContextualHelp articleId="POS & Sales Guide" />
+                        </div>
+                        {dailyStats && (
+                            <div className="flex items-center gap-4">
+                                <motion.div
+                                    initial={{ opacity: 0, x: 20 }}
+                                    animate={{ opacity: 1, x: 0 }}
+                                    className="hidden md:flex flex-col items-end px-6 py-3 bg-white rounded-3xl shadow-sm border border-slate-100"
+                                >
+                                    <span className="text-[10px] font-black text-slate-600 uppercase tracking-widest mb-1">{isRtl ? 'آج کی فروخت' : 'Sales Today'}</span>
+                                    <span className="text-2xl font-black text-slate-900 tabular-nums">{dailyStats.count || 0}</span>
+                                </motion.div>
+                                <motion.div
+                                    initial={{ opacity: 0, x: 20 }}
+                                    animate={{ opacity: 1, x: 0 }}
+                                    transition={{ delay: 0.1 }}
+                                    className="flex flex-col items-end px-6 py-3 bg-slate-900 rounded-3xl shadow-xl border border-slate-800"
+                                >
+                                    <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">{isRtl ? 'آج کی آمدنی' : "Today's Revenue"}</span>
+                                    <span className="text-2xl font-black text-emerald-400 tabular-nums">PKR {(dailyStats.totalRevenue || 0).toLocaleString()}</span>
+                                </motion.div>
+                            </div>
+                        )}
                     </h1>
                     <div className="flex items-center gap-2 mt-2">
                         {isOnline ? (
@@ -552,6 +677,28 @@ const Sales = () => {
 
                 {activeTab === 'pos' ? (
                     <>
+                        {/* Frequently Sold Quick Add Bar */}
+                        {topSellers && topSellers.length > 0 && (
+                            <div className="mb-4 overflow-x-auto custom-scrollbar-hide pb-2">
+                                <div className="flex items-center gap-2">
+                                    <div className="flex items-center gap-2 px-3 py-2 bg-amber-50 rounded-2xl border border-amber-100/50 whitespace-nowrap">
+                                        <Zap className="w-3.5 h-3.5 text-amber-500" />
+                                        <span className="text-[10px] font-black uppercase text-amber-600 tracking-tighter">Quick Add</span>
+                                    </div>
+                                    {topSellers.map(seller => (
+                                        <button
+                                            key={seller._id}
+                                            onClick={() => addToCart({ ...seller, salePrice: seller.currentSalePrice })}
+                                            className="px-4 py-2 bg-white rounded-2xl border border-slate-100 shadow-sm hover:border-shifa-blue hover:text-shifa-blue transition-all whitespace-nowrap text-xs font-black text-slate-900 flex items-center gap-2 group"
+                                        >
+                                            {seller.name}
+                                            <Plus className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+                        )}
+
                         {/* Search & Selection */}
                         {/* Inventory Search Input */}
                         <div className="relative group mb-8">
@@ -577,6 +724,10 @@ const Sales = () => {
                                             // Fallback for numeric only scans
                                             handleScan(searchTerm);
                                         }
+                                    } else if (e.key === 'Enter' && !searchTerm && cart.length > 0) {
+                                        // Enter on empty search jumps to payment
+                                        e.preventDefault();
+                                        document.querySelector('input[placeholder*="Paying Now"]')?.focus();
                                     }
                                 }}
                                 className={`w-full ${isRtl ? 'pr-14 pl-28 text-right' : 'pl-16 pr-28'} py-6 bg-slate-50 border-2 border-transparent rounded-[2rem] text-xl text-slate-900 focus:outline-none focus:bg-white focus:border-shifa-blue/30 transition-all font-black placeholder:text-slate-300 shadow-inner group-hover:bg-slate-100/50`}
@@ -711,11 +862,18 @@ const Sales = () => {
                                                 initial={{ opacity: 0, scale: 0.98 }}
                                                 animate={{ opacity: 1, scale: 1 }}
                                                 key={item._id}
-                                                className="group bg-slate-50/50 hover:bg-white transition-all shadow-sm hover:shadow-md rounded-[2rem] overflow-hidden"
+                                                className={`group ${new Date(item.expiry) - new Date() < (30 * 24 * 60 * 60 * 1000) ? 'bg-amber-50/80 hover:bg-amber-100/80 shadow-amber-100' : 'bg-slate-50/50 hover:bg-white'} transition-all shadow-sm hover:shadow-md rounded-[2rem] overflow-hidden`}
                                             >
                                                 <td className="py-5 pl-4 rounded-l-[1.5rem]">
                                                     <div className="flex flex-col">
-                                                        <span className="font-black text-slate-900 group-hover:text-shifa-blue transition-colors text-base">{item.name}</span>
+                                                        <span className="font-black text-slate-900 group-hover:text-shifa-blue transition-colors text-base">
+                                                            {item.name}
+                                                            {new Date(item.expiry) - new Date() < (30 * 24 * 60 * 60 * 1000) && (
+                                                                <span className="ml-2 inline-flex items-center gap-1 text-[8px] bg-amber-500 text-white px-2 py-0.5 rounded-full uppercase tracking-tighter animate-pulse">
+                                                                    <AlertCircle className="w-2.5 h-2.5" /> Near Expiry
+                                                                </span>
+                                                            )}
+                                                        </span>
                                                         <div className="flex flex-wrap gap-2 mt-1">
                                                             <span className="text-[9px] font-black text-slate-400 uppercase tracking-tighter bg-slate-100 px-1.5 py-0.5 rounded">
                                                                 Batch: #{item.batchNumber}
@@ -774,25 +932,59 @@ const Sales = () => {
                                                             </div>
                                                         )}
 
-                                                        <div className="flex items-center justify-center gap-3 bg-white p-1 rounded-xl shadow-inner border border-slate-100 w-fit mx-auto">
-                                                            <button
-                                                                onClick={() => updateQuantity(item._id, item.batchNumber, item.unit, item.quantity - 1)}
-                                                                className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-50 text-slate-400 hover:bg-red-50 hover:text-red-500 transition-all"
-                                                            >
-                                                                <Minus className="w-3.5 h-3.5" />
-                                                            </button>
-                                                            <input
-                                                                type="number"
-                                                                value={item.quantity}
-                                                                onChange={(e) => updateQuantity(item._id, item.batchNumber, item.unit, e.target.value)}
-                                                                className="font-black text-slate-900 w-12 text-center text-sm bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                                            />
-                                                            <button
-                                                                onClick={() => updateQuantity(item._id, item.batchNumber, item.unit, item.quantity + 1)}
-                                                                className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-50 text-slate-400 hover:bg-emerald-50 hover:text-emerald-500 transition-all"
-                                                            >
-                                                                <Plus className="w-3.5 h-3.5" />
-                                                            </button>
+                                                        <div className="relative">
+                                                            <div className="flex items-center justify-center gap-3 bg-white p-1 rounded-xl shadow-inner border border-slate-100 w-fit mx-auto">
+                                                                <button
+                                                                    onClick={() => updateQuantity(item._id, item.batchNumber, item.unit, item.quantity - 1)}
+                                                                    className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-50 text-slate-400 hover:bg-red-50 hover:text-red-500 transition-all"
+                                                                >
+                                                                    <Minus className="w-3.5 h-3.5" />
+                                                                </button>
+                                                                <input
+                                                                    type="number"
+                                                                    value={item.quantity}
+                                                                    onFocus={() => setActiveQtyItem({ id: item._id, batch: item.batchNumber, unit: item.unit })}
+                                                                    onChange={(e) => updateQuantity(item._id, item.batchNumber, item.unit, e.target.value)}
+                                                                    className="font-black text-slate-900 w-12 text-center text-sm bg-transparent focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none cursor-pointer"
+                                                                />
+                                                                <button
+                                                                    onClick={() => updateQuantity(item._id, item.batchNumber, item.unit, item.quantity + 1)}
+                                                                    className="w-8 h-8 flex items-center justify-center rounded-lg bg-slate-50 text-slate-400 hover:bg-emerald-50 hover:text-emerald-500 transition-all"
+                                                                >
+                                                                    <Plus className="w-3.5 h-3.5" />
+                                                                </button>
+                                                            </div>
+
+                                                            {/* Quick Qty Popover */}
+                                                            <AnimatePresence>
+                                                                {activeQtyItem?.id === item._id && activeQtyItem?.batch === item.batchNumber && activeQtyItem?.unit === item.unit && (
+                                                                    <motion.div
+                                                                        initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                                                                        animate={{ opacity: 1, y: 0, scale: 1 }}
+                                                                        exit={{ opacity: 0, scale: 0.95 }}
+                                                                        className="absolute z-[200] top-full left-1/2 -translate-x-1/2 mt-2 bg-slate-900 text-white rounded-2xl shadow-2xl p-2 flex gap-1 border border-white/10"
+                                                                    >
+                                                                        {[1, 5, 10, 12, 30].map(q => (
+                                                                            <button
+                                                                                key={q}
+                                                                                onClick={() => {
+                                                                                    updateQuantity(item._id, item.batchNumber, item.unit, q);
+                                                                                    setActiveQtyItem(null);
+                                                                                }}
+                                                                                className="w-10 h-10 rounded-xl hover:bg-shifa-blue transition-colors font-black text-xs"
+                                                                            >
+                                                                                {q}
+                                                                            </button>
+                                                                        ))}
+                                                                        <button
+                                                                            onClick={() => setActiveQtyItem(null)}
+                                                                            className="w-10 h-10 rounded-xl bg-white/10 hover:bg-red-500 transition-colors"
+                                                                        >
+                                                                            <X className="w-3.5 h-3.5 mx-auto" />
+                                                                        </button>
+                                                                    </motion.div>
+                                                                )}
+                                                            </AnimatePresence>
                                                         </div>
                                                     </div>
                                                 </td>
@@ -850,94 +1042,142 @@ const Sales = () => {
 
                             {/* 1. Patient Identification */}
                             <div className="space-y-4 pt-2">
-                                <div className="flex items-center gap-2 mb-2">
-                                    <div className="w-1.5 h-1.5 rounded-full bg-shifa-blue"></div>
-                                    <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Patient Identification</span>
-                                </div>
-                                <div className="relative group">
-                                    <Search className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-4 h-4 text-white/40 group-focus-within:text-shifa-blue transition-colors`} />
-                                    <input
-                                        type="text"
-                                        placeholder={isRtl ? 'کسٹمر تلاش کریں...' : 'Search Patient...'}
-                                        value={customerSearch}
-                                        onChange={(e) => setCustomerSearch(e.target.value)}
-                                        className={`w-full ${isRtl ? 'pr-12' : 'pl-12'} bg-white/5 border border-white/10 rounded-2xl py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-bold placeholder:text-slate-500 text-sm`}
-                                    />
-                                    {/* Customer Results Dropdown */}
-                                    <AnimatePresence>
-                                        {customerResults && customerResults.length > 0 && (
-                                            <motion.div
-                                                initial={{ opacity: 0, y: 10 }}
-                                                animate={{ opacity: 1, y: 0 }}
-                                                exit={{ opacity: 0, y: 10 }}
-                                                className="absolute top-full left-0 right-0 mt-2 bg-white rounded-2xl border border-slate-100 shadow-2xl z-[110] overflow-hidden"
-                                            >
-                                                {customerResults.map(c => (
-                                                    <button
-                                                        key={c._id}
-                                                        onClick={() => selectCustomer(c)}
-                                                        className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 transition-colors border-b border-slate-50 last:border-0"
-                                                    >
-                                                        <div className="w-8 h-8 bg-blue-50 rounded-lg flex items-center justify-center text-shifa-blue">
-                                                            <User className="w-4 h-4" />
-                                                        </div>
-                                                        <div className={`flex-1 ${isRtl ? 'text-right' : 'text-left'}`}>
-                                                            <p className="font-black text-slate-800 text-xs">{c.name}</p>
-                                                            <p className="text-[10px] text-slate-400 font-bold">{c.phone}</p>
-                                                        </div>
-                                                    </button>
-                                                ))}
-                                            </motion.div>
-                                        )}
-                                    </AnimatePresence>
-                                </div>
-
-                                <div className="grid grid-cols-1 gap-3">
-                                    <input
-                                        type="text"
-                                        placeholder={t('fullName', 'Full Name')}
-                                        value={customerName}
-                                        onChange={(e) => {
-                                            setCustomerName(e.target.value);
-                                            if (customerId) setCustomerId(null);
-                                        }}
-                                        className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
-                                    />
-                                    <div className="grid grid-cols-2 gap-3">
-                                        <input
-                                            type="text"
-                                            placeholder={t('phone', 'Phone')}
-                                            value={customerPhone}
-                                            onChange={(e) => {
-                                                setCustomerPhone(e.target.value);
-                                                if (customerId) setCustomerId(null);
-                                            }}
-                                            className="bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
-                                        />
-                                        <input
-                                            type="email"
-                                            placeholder={t('email', 'Email (Optional)')}
-                                            value={customerEmail}
-                                            onChange={(e) => {
-                                                setCustomerEmail(e.target.value);
-                                                if (customerId) setCustomerId(null);
-                                            }}
-                                            className="bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
-                                        />
+                                <div className="flex items-center justify-between mb-2">
+                                    <div className="flex items-center gap-2">
+                                        <div className="w-1.5 h-1.5 rounded-full bg-shifa-blue"></div>
+                                        <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Patient Identification</span>
                                     </div>
 
-                                    {!customerId && customerPhone && (
-                                        <div className="flex items-center justify-between px-2 py-1">
-                                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{t('saveCustomerToggle')}</span>
-                                            <button
-                                                onClick={() => setAutoCreateCustomer(!autoCreateCustomer)}
-                                                className={`w-10 h-5 rounded-full p-1 transition-colors duration-200 focus:outline-none ${autoCreateCustomer ? 'bg-shifa-green' : 'bg-slate-700'}`}
-                                            >
-                                                <div className={`w-3 h-3 bg-white rounded-full shadow-md transform transition-transform duration-200 ${autoCreateCustomer ? (isRtl ? '-translate-x-5' : 'translate-x-5') : 'translate-x-0'}`} />
-                                            </button>
+                                    {/* Recent Customers Quick-Pick */}
+                                    {!isGuestMode && recentCustomers.length > 0 && (
+                                        <div className="flex flex-wrap gap-2 mt-2">
+                                            {recentCustomers.map(cust => (
+                                                <button
+                                                    key={cust._id}
+                                                    onClick={() => {
+                                                        setCustomerId(cust._id);
+                                                        setCustomerName(cust.name);
+                                                        setCustomerPhone(cust.phone);
+                                                        setCustomerSearch(cust.name);
+                                                    }}
+                                                    className="px-3 py-1 bg-white/5 hover:bg-shifa-blue/20 text-[10px] font-bold rounded-lg border border-white/10 transition-all"
+                                                >
+                                                    {cust.name}
+                                                </button>
+                                            ))}
                                         </div>
                                     )}
+
+                                    <div className="flex bg-white/10 p-0.5 rounded-xl border border-white/5">
+                                        <button
+                                            onClick={() => setIsGuestMode(true)}
+                                            className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all ${isGuestMode ? 'bg-white text-slate-900 shadow-lg' : 'text-slate-400 hover:text-white'}`}
+                                        >
+                                            {isRtl ? 'واک ان' : 'Guest'}
+                                        </button>
+                                        <button
+                                            onClick={() => setIsGuestMode(false)}
+                                            className={`px-3 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all ${!isGuestMode ? 'bg-white text-slate-900 shadow-lg' : 'text-slate-400 hover:text-white'}`}
+                                        >
+                                            {isRtl ? 'رجسٹرڈ' : 'Registered'}
+                                        </button>
+                                    </div>
                                 </div>
+                                <AnimatePresence mode="wait">
+                                    {!isGuestMode && (
+                                        <motion.div
+                                            initial={{ height: 0, opacity: 0 }}
+                                            animate={{ height: 'auto', opacity: 1 }}
+                                            exit={{ height: 0, opacity: 0 }}
+                                            className="space-y-4 overflow-hidden"
+                                        >
+                                            <div className="relative group">
+                                                <Search className={`absolute ${isRtl ? 'right-4' : 'left-4'} top-1/2 -translate-y-1/2 w-4 h-4 text-white/40 group-focus-within:text-shifa-blue transition-colors`} />
+                                                <input
+                                                    type="text"
+                                                    placeholder={isRtl ? 'کسٹمر تلاش کریں...' : 'Search Patient...'}
+                                                    value={customerSearch}
+                                                    onChange={(e) => setCustomerSearch(e.target.value)}
+                                                    className={`w-full ${isRtl ? 'pr-12' : 'pl-12'} bg-white/5 border border-white/10 rounded-2xl py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-bold placeholder:text-slate-500 text-sm`}
+                                                />
+                                                {/* Customer Results Dropdown */}
+                                                <AnimatePresence>
+                                                    {customerResults && customerResults.length > 0 && (
+                                                        <motion.div
+                                                            initial={{ opacity: 0, y: 10 }}
+                                                            animate={{ opacity: 1, y: 0 }}
+                                                            exit={{ opacity: 0, y: 10 }}
+                                                            className="absolute top-full left-0 right-0 mt-2 bg-white rounded-2xl border border-slate-100 shadow-2xl z-[110] overflow-hidden"
+                                                        >
+                                                            {customerResults.map(c => (
+                                                                <button
+                                                                    key={c._id}
+                                                                    onClick={() => selectCustomer(c)}
+                                                                    className="w-full flex items-center gap-3 p-3 hover:bg-slate-50 transition-colors border-b border-slate-50 last:border-0"
+                                                                >
+                                                                    <div className="w-8 h-8 bg-blue-50 rounded-lg flex items-center justify-center text-shifa-blue">
+                                                                        <User className="w-4 h-4" />
+                                                                    </div>
+                                                                    <div className={`flex-1 ${isRtl ? 'text-right' : 'text-left'}`}>
+                                                                        <p className="font-black text-slate-800 text-xs">{c.name}</p>
+                                                                        <p className="text-[10px] text-slate-400 font-bold">{c.phone}</p>
+                                                                    </div>
+                                                                </button>
+                                                            ))}
+                                                        </motion.div>
+                                                    )}
+                                                </AnimatePresence>
+                                            </div>
+
+                                            <div className="grid grid-cols-1 gap-3">
+                                                <input
+                                                    type="text"
+                                                    placeholder={t('fullName', 'Full Name')}
+                                                    value={customerName}
+                                                    onChange={(e) => {
+                                                        setCustomerName(e.target.value);
+                                                        if (customerId) setCustomerId(null);
+                                                    }}
+                                                    className="w-full bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
+                                                />
+                                                <div className="grid grid-cols-2 gap-3">
+                                                    <input
+                                                        type="text"
+                                                        placeholder={t('phone', 'Phone')}
+                                                        value={customerPhone}
+                                                        onChange={(e) => {
+                                                            setCustomerPhone(e.target.value);
+                                                            if (customerId) setCustomerId(null);
+                                                        }}
+                                                        className="bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
+                                                    />
+                                                    <input
+                                                        type="email"
+                                                        placeholder={t('email', 'Email (Optional)')}
+                                                        value={customerEmail}
+                                                        onChange={(e) => {
+                                                            setCustomerEmail(e.target.value);
+                                                            if (customerId) setCustomerId(null);
+                                                        }}
+                                                        className="bg-white/5 border border-white/10 rounded-2xl px-5 py-3 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-600 text-sm"
+                                                    />
+                                                </div>
+
+                                                {!customerId && customerPhone && (
+                                                    <div className="flex items-center justify-between px-2 py-1">
+                                                        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{t('saveCustomerToggle')}</span>
+                                                        <button
+                                                            onClick={() => setAutoCreateCustomer(!autoCreateCustomer)}
+                                                            className={`w-10 h-5 rounded-full p-1 transition-colors duration-200 focus:outline-none ${autoCreateCustomer ? 'bg-shifa-green' : 'bg-slate-700'}`}
+                                                        >
+                                                            <div className={`w-3 h-3 bg-white rounded-full shadow-md transform transition-transform duration-200 ${autoCreateCustomer ? (isRtl ? '-translate-x-5' : 'translate-x-5') : 'translate-x-0'}`} />
+                                                        </button>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </motion.div>
+                                    )}
+                                </AnimatePresence>
                             </div>
 
                             {/* 2. Prescriber & Context (Collapsible for speed) */}
@@ -1019,16 +1259,16 @@ const Sales = () => {
 
                                 <div className="space-y-3">
                                     <div className="flex justify-between items-center px-1">
-                                        <span className="text-xs font-black text-slate-400 uppercase tracking-widest">{t('subtotal')}</span>
-                                        <span className="text-lg font-black">PKR {totalAmount.toLocaleString()}</span>
+                                        <span className="text-xs font-black text-slate-300 uppercase tracking-widest">{t('subtotal')}</span>
+                                        <span className="text-lg font-black text-white">PKR {totalAmount.toLocaleString()}</span>
                                     </div>
                                     <div className="flex justify-between items-center px-1">
-                                        <span className="text-xs font-black text-slate-400 uppercase tracking-widest">{t('taxes')}</span>
-                                        <span className="text-lg font-black text-shifa-blue">PKR {totalTax.toLocaleString()}</span>
+                                        <span className="text-xs font-black text-slate-300 uppercase tracking-widest">{t('taxes')}</span>
+                                        <span className="text-lg font-black text-blue-400">PKR {totalTax.toLocaleString()}</span>
                                     </div>
 
                                     <div className="flex justify-between items-center px-1 py-1">
-                                        <span className="text-xs font-black text-slate-400 uppercase tracking-widest">{t('discount')}</span>
+                                        <span className="text-xs font-black text-slate-300 uppercase tracking-widest">{t('discount')}</span>
                                         <div className="flex items-center bg-white/5 rounded-2xl p-1 border border-white/10 focus-within:bg-white transition-all group/disc">
                                             <div className="flex items-center px-2">
                                                 <input
@@ -1095,13 +1335,48 @@ const Sales = () => {
                                             placeholder={isRtl ? 'ادائیگی کی رقم...' : 'Amount Paying Now...'}
                                             value={paidAmount}
                                             onChange={(e) => setPaidAmount(e.target.value)}
-                                            className={`w-full ${isRtl ? 'pr-12' : 'pl-12'} bg-white/5 border border-white/10 rounded-2xl py-4 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-500 text-lg`}
+                                            onKeyDown={(e) => {
+                                                if (e.key === 'Enter') {
+                                                    e.preventDefault();
+                                                    handleCheckout();
+                                                }
+                                            }}
+                                            className={`w-full ${isRtl ? 'pr-12' : 'pl-12'} bg-white/5 border border-white/10 rounded-2xl py-4 focus:outline-none focus:bg-white focus:text-slate-900 transition-all font-black placeholder:text-slate-500 text-xl`}
                                         />
+
+                                        {/* Quick Pay Buttons */}
+                                        <div className="flex flex-wrap gap-1.5 mt-3">
+                                            <button
+                                                onClick={() => setPaidAmount(netAmount.toString())}
+                                                className="px-3 py-1.5 rounded-xl bg-shifa-blue text-white text-[9px] font-black uppercase tracking-widest hover:bg-shifa-blue-dark transition-all"
+                                            >
+                                                {isRtl ? 'پورا دیں' : 'Exact Pay'}
+                                            </button>
+                                            {[500, 1000, 2000, 5000].map(amt => (
+                                                <button
+                                                    key={amt}
+                                                    onClick={() => setPaidAmount(amt.toString())}
+                                                    className="px-3 py-1.5 rounded-xl bg-white/5 text-slate-400 text-[9px] font-black uppercase tracking-widest hover:bg-white/10 hover:text-white transition-all border border-white/5"
+                                                >
+                                                    {amt}
+                                                </button>
+                                            ))}
+                                        </div>
                                         {parseFloat(paidAmount) < netAmount && (
                                             <div className="absolute top-full left-1 mt-1 flex items-center gap-1.5 text-[10px] font-black text-red-400 uppercase">
                                                 <AlertCircle className="w-3 h-3" />
                                                 Balance: PKR {(netAmount - (parseFloat(paidAmount) || 0)).toLocaleString()}
                                             </div>
+                                        )}
+                                        {parseFloat(paidAmount) > netAmount && (
+                                            <motion.div
+                                                initial={{ opacity: 0, scale: 0.9 }}
+                                                animate={{ opacity: 1, scale: 1 }}
+                                                className="absolute top-full left-1 mt-1 flex items-center gap-1.5 text-[12px] font-black text-emerald-400 p-2 bg-emerald-500/10 rounded-xl border border-emerald-500/20 shadow-lg z-20"
+                                            >
+                                                <Banknote className="w-4 h-4" />
+                                                Return Change: PKR {(parseFloat(paidAmount) - netAmount).toLocaleString()}
+                                            </motion.div>
                                         )}
                                     </div>
                                 </div>
@@ -1245,7 +1520,7 @@ const Sales = () => {
                                     {(lastSale?.total - lastSale?.paidAmount) > 0 && (
                                         <div className="flex justify-between mt-1 p-2 bg-red-50 rounded-xl">
                                             <span className="text-red-400 font-bold text-[10px] uppercase">Balance Due</span>
-                                            <span className="text-red-500 font-black">PKR {(lastSale.total - lastSale.paidAmount).toLocaleString()}</span>
+                                            <span className="text-red-500 font-black">PKR {Math.round(lastSale.total - lastSale.paidAmount).toLocaleString()}</span>
                                         </div>
                                     )}
 
@@ -1278,7 +1553,7 @@ const Sales = () => {
                                             onClick={() => handlePrint(lastSale, 'mall')}
                                             className="flex flex-col items-center gap-2 p-5 bg-blue-600 rounded-4xl text-white font-black text-[10px] uppercase tracking-widest hover:bg-blue-700 transition-all shadow-xl shadow-blue-100"
                                         >
-                                            <FileText className="w-6 h-6" />
+                                            <FileTextIcon className="w-6 h-6" />
                                             Mall Invoice
                                         </button>
                                     </div>
@@ -1304,9 +1579,9 @@ const Sales = () => {
                                     </PermissionGuard>
                                     <button
                                         onClick={() => { setShowReceipt(false); resetForm(); }}
-                                        className="flex-1 py-4 bg-slate-100 text-slate-600 rounded-xl font-bold uppercase tracking-widest hover:bg-slate-200 transition-colors"
+                                        className="flex-[2] py-4 bg-slate-900 text-white rounded-xl font-black uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-black transition-all shadow-xl shadow-slate-200"
                                     >
-                                        {isRtl ? 'بند کریں' : 'Close'}
+                                        <Plus className="w-5 h-5" /> {isRtl ? 'نیا سیل' : 'New Sale'}
                                     </button>
                                 </div>
                             </div>

@@ -17,7 +17,9 @@ import {
     RefreshCw,
     Printer,
     Zap,
-    X
+    X,
+    ChevronDown,
+    ChevronUp
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
@@ -46,6 +48,10 @@ const Returns = () => {
     const [showPreview, setShowPreview] = useState(false); // Debugging preview
     const [showScanner, setShowScanner] = useState(false);
     const [itemFilter, setItemFilter] = useState('');
+    const [recentInvoices, setRecentInvoices] = useState([]);
+    const [showConfirm, setShowConfirm] = useState(false);
+    const [expandedReturnId, setExpandedReturnId] = useState(null);
+    const searchInputRef = React.useRef(null);
 
 
     // Fetch store info for receipt header
@@ -65,6 +71,51 @@ const Returns = () => {
             return res.data.returns || [];
         }
     });
+
+    // Compute Daily Stats
+    const dailyReturnStats = useMemo(() => {
+        if (!recentReturnsData) return { count: 0, total: 0 };
+        const today = new Date().toDateString();
+        const todaysReturns = recentReturnsData.filter(r => new Date(r.createdAt).toDateString() === today);
+        return {
+            count: todaysReturns.length,
+            total: todaysReturns.reduce((sum, r) => sum + (r.totalRefundAmount || 0), 0)
+        };
+    }, [recentReturnsData]);
+
+    // Load recent invoices & last reason
+    React.useEffect(() => {
+        const saved = localStorage.getItem('recent_returns_search');
+        if (saved) setRecentInvoices(JSON.parse(saved));
+
+        const savedReason = localStorage.getItem('last_return_reason');
+        if (savedReason) setReturnReason(savedReason);
+
+        const savedType = localStorage.getItem('last_return_type');
+        if (savedType) setReturnType(savedType);
+    }, []);
+
+    const addRecentInvoice = (inv) => {
+        if (!inv) return;
+        setRecentInvoices(prev => {
+            const updated = [inv, ...prev.filter(i => i !== inv)].slice(0, 10);
+            localStorage.setItem('recent_returns_search', JSON.stringify(updated));
+            return updated;
+        });
+    };
+
+    // Save reason & type
+    React.useEffect(() => {
+        localStorage.setItem('last_return_reason', returnReason);
+        localStorage.setItem('last_return_type', returnType);
+    }, [returnReason, returnType]);
+
+    // Auto-focus search
+    React.useEffect(() => {
+        setTimeout(() => {
+            searchInputRef.current?.focus();
+        }, 500);
+    }, []);
 
     // 1. Live Refund Calculation
     const liveRefundTotal = useMemo(() => {
@@ -92,6 +143,62 @@ const Returns = () => {
 
     const itemsCount = useMemo(() => Object.keys(returnItems).length, [returnItems]);
 
+    const returnAllItems = () => {
+        if (!fetchedSale) return;
+        const newItems = {};
+        fetchedSale.items.forEach(item => {
+            const itemKey = item._id || `${item.medicineId?._id || item.medicineId}-${item.batchNumber}`;
+            newItems[itemKey] = {
+                medicineId: item.medicineId?._id || item.medicineId,
+                name: item.name,
+                batchNumber: item.batchNumber,
+                quantity: item.quantity,
+                unitPrice: item.salePrice || 0,
+                condition: 'Resellable'
+            };
+        });
+        setReturnItems(newItems);
+        toast.success('All items selected');
+    };
+
+    // Global Key Listener
+    React.useEffect(() => {
+        const handleKeyDown = (e) => {
+            // F1 to Search
+            if (e.key === 'F1') {
+                e.preventDefault();
+                searchInputRef.current?.focus();
+                searchInputRef.current?.select();
+            }
+
+            // Escape to Clear/Close
+            if (e.key === 'Escape') {
+                if (showReturnSuccess) {
+                    setShowReturnSuccess(false);
+                } else if (fetchedSale) {
+                    setFetchedSale(null);
+                    setInvoiceNumber('');
+                    setReturnItems({});
+                }
+            }
+
+            // Ctrl+Enter to Process
+            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && fetchedSale && itemsCount > 0) {
+                e.preventDefault();
+                handleSubmit();
+            }
+
+            // Space key to dismiss success modal
+            if (e.code === 'Space' && showReturnSuccess) {
+                e.preventDefault();
+                setShowReturnSuccess(false);
+            }
+        };
+
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [fetchedSale, itemsCount, showReturnSuccess]);
+
     // 2. Search Invoice
     const handleSearch = async (e) => {
         e.preventDefault();
@@ -102,6 +209,7 @@ const Returns = () => {
             if (found) {
                 setFetchedSale(found);
                 setReturnItems({});
+                addRecentInvoice(invoiceNumber.trim());
                 toast.success('Invoice Verified');
                 // Auto-focus first quantity input
                 setTimeout(() => {
@@ -153,6 +261,16 @@ const Returns = () => {
     const returnMutation = useMutation({
         mutationFn: (payload) => api.post('/return', payload),
         onSuccess: (data) => {
+            // Success Sound
+            const audio = new Audio('https://assets.mixkit.co/active_storage/sfx/2013/2013-preview.mp3');
+            audio.volume = 0.4;
+            audio.play().catch(e => console.log('Audio play failed:', e));
+
+            // Auto-print if enabled
+            if (store?.receiptSettings?.autoPrintReturns) {
+                printRecord(store, data.data.return, 'return');
+            }
+
             setLastReturnId(data.data.returnId);
             setReturnToPrint(data.data.return); // Backend returns the full record
             setShowReturnSuccess(true);
@@ -170,7 +288,10 @@ const Returns = () => {
 
     const handleSubmit = () => {
         if (itemsCount === 0) return toast.error('Please select items to return');
+        setShowConfirm(true);
+    };
 
+    const confirmProcessReturn = () => {
         const payload = {
             invoiceNumber: fetchedSale.invoiceNumber,
             items: Object.values(returnItems).map(i => ({
@@ -184,6 +305,7 @@ const Returns = () => {
         };
 
         returnMutation.mutate(payload);
+        setShowConfirm(false);
     };
 
     const downloadReturnReceipt = async (id) => {
@@ -229,6 +351,26 @@ const Returns = () => {
                         {isRtl ? 'انوائس کی واپسی کا محفوظ نظام' : 'Secure Invoice Return Verification'}
                     </p>
                 </div>
+
+                <div className="flex items-center gap-4">
+                    <motion.div
+                        initial={{ opacity: 0, y: -10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        className="hidden md:flex flex-col items-end px-6 py-2 bg-white rounded-3xl shadow-sm border border-slate-100"
+                    >
+                        <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest leading-none mb-1">Returns Today</span>
+                        <span className="text-xl font-black text-slate-900 tabular-nums">{dailyReturnStats.count}</span>
+                    </motion.div>
+                    <motion.div
+                        initial={{ opacity: 0, y: -10 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ delay: 0.1 }}
+                        className="flex flex-col items-end px-6 py-2 bg-red-900 rounded-3xl shadow-lg border border-red-800"
+                    >
+                        <span className="text-[10px] font-black text-red-200 uppercase tracking-widest leading-none mb-1">Refunded Today</span>
+                        <span className="text-xl font-black text-white tabular-nums">PKR {dailyReturnStats.total.toLocaleString()}</span>
+                    </motion.div>
+                </div>
             </div>
 
 
@@ -243,12 +385,34 @@ const Returns = () => {
                         <form onSubmit={handleSearch} className="flex gap-4 items-end">
                             <div className="flex-1 relative">
                                 <Input
+                                    ref={searchInputRef}
                                     label={isRtl ? 'انوائس نمبر درج کریں' : 'Verify Invoice Number'}
                                     value={invoiceNumber}
                                     onChange={(e) => setInvoiceNumber(e.target.value)}
                                     placeholder="INV-XXXXXX"
                                     required
                                 />
+                                {!fetchedSale && recentInvoices.length > 0 && (
+                                    <div className="flex flex-wrap gap-2 mt-4 animate-in fade-in slide-in-from-top-2 duration-300">
+                                        {recentInvoices.map(inv => (
+                                            <button
+                                                key={inv}
+                                                type="button"
+                                                onClick={() => {
+                                                    setInvoiceNumber(inv);
+                                                    // Use a slight delay to allow state update before triggered search
+                                                    setTimeout(() => {
+                                                        const btn = document.querySelector('button[type="submit"]');
+                                                        btn?.click();
+                                                    }, 50);
+                                                }}
+                                                className="px-3 py-1.5 bg-slate-50 hover:bg-shifa-blue/10 hover:text-shifa-blue border border-slate-200 rounded-xl text-[10px] font-black tracking-tight transition-all"
+                                            >
+                                                {inv}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
                                 {store?.receiptSettings?.enableCameraScanner && (
                                     <button
                                         type="button"
@@ -373,15 +537,25 @@ const Returns = () => {
                                         <h4 className="text-sm font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                                             <PackageX className="w-4 h-4 text-red-500" /> Choose items to return
                                         </h4>
-                                        <div className="relative w-full md:w-64">
-                                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />
-                                            <input
-                                                type="text"
-                                                placeholder="Filter medicine..."
-                                                className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-100 rounded-xl text-xs font-bold focus:outline-none focus:ring-1 focus:ring-red-500"
-                                                value={itemFilter}
-                                                onChange={(e) => setItemFilter(e.target.value)}
-                                            />
+                                        <div className="flex items-center gap-3 w-full md:w-auto mt-4 md:mt-0">
+                                            <button
+                                                type="button"
+                                                onClick={returnAllItems}
+                                                className="flex-1 md:flex-none px-4 py-2 bg-slate-900 text-white rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-black transition-all flex items-center justify-center gap-2 shadow-lg shadow-black/10"
+                                            >
+                                                <RotateCcw className="w-3.5 h-3.5" />
+                                                Return All
+                                            </button>
+                                            <div className="relative flex-1 md:w-64">
+                                                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-300" />
+                                                <input
+                                                    type="text"
+                                                    placeholder="Filter medicine..."
+                                                    className="w-full pl-10 pr-4 py-2 bg-slate-50 border border-slate-100 rounded-xl text-xs font-bold focus:outline-none focus:ring-1 focus:ring-red-500"
+                                                    value={itemFilter}
+                                                    onChange={(e) => setItemFilter(e.target.value)}
+                                                />
+                                            </div>
                                         </div>
                                     </div>
                                     <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2 custom-scrollbar">
@@ -400,11 +574,47 @@ const Returns = () => {
                                                         <div className="flex items-center gap-4">
                                                             {!isBlocked && (
                                                                 <>
-                                                                    <div className="text-[10px] font-black uppercase text-slate-400 bg-slate-100 px-3 py-1 rounded-lg">
-                                                                        Resellable
+                                                                    <div className="flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+                                                                        {['Resellable', 'Damaged', 'Expired'].map(cond => (
+                                                                            <button
+                                                                                key={cond}
+                                                                                type="button"
+                                                                                onClick={() => handleItemChange(item, 'condition', cond)}
+                                                                                className={`px-2 py-1.5 rounded-lg text-[9px] font-black uppercase tracking-tight transition-all ${(returnItems[itemKey]?.condition || 'Resellable') === cond
+                                                                                    ? (cond === 'Resellable' ? 'bg-emerald-500 text-white shadow-sm' : cond === 'Damaged' ? 'bg-amber-500 text-white shadow-sm' : 'bg-red-500 text-white shadow-sm')
+                                                                                    : 'text-slate-400 hover:text-slate-600'
+                                                                                    }`}
+                                                                            >
+                                                                                {cond}
+                                                                            </button>
+                                                                        ))}
                                                                     </div>
                                                                     <div className="flex items-center gap-2 bg-slate-100 p-2 rounded-xl border border-slate-200">
-                                                                        <span className="text-[9px] font-black text-slate-400 ml-1">QTY</span>
+                                                                        <div className="flex gap-1 mr-1">
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleItemChange(item, 'quantity', item.quantity)}
+                                                                                className="px-2 py-1 bg-white hover:bg-red-500 hover:text-white text-[9px] font-black rounded-lg border border-slate-200 transition-colors uppercase"
+                                                                            >
+                                                                                All
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleItemChange(item, 'quantity', 1)}
+                                                                                className="px-2 py-1 bg-white hover:bg-red-500 hover:text-white text-[9px] font-black rounded-lg border border-slate-200 transition-colors"
+                                                                            >
+                                                                                1
+                                                                            </button>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleItemChange(item, 'quantity', Math.ceil(item.quantity / 2))}
+                                                                                className="px-2 py-1 bg-white hover:bg-red-500 hover:text-white text-[9px] font-black rounded-lg border border-slate-200 transition-colors uppercase"
+                                                                            >
+                                                                                Half
+                                                                            </button>
+                                                                        </div>
+                                                                        <div className="w-px h-4 bg-slate-200 mx-1" />
+                                                                        <span className="text-[9px] font-black text-slate-400">QTY</span>
                                                                         <input
                                                                             type="number"
                                                                             className="w-16 bg-white border-none rounded-lg text-center font-black text-slate-900 text-sm py-1 focus:ring-2 focus:ring-red-500"
@@ -443,7 +653,7 @@ const Returns = () => {
                                         <div className="space-y-2">
                                             <label className="text-[10px] font-black text-slate-400 uppercase tracking-widest ml-1">Return Mode</label>
                                             <div className="flex bg-slate-50 p-1.5 rounded-2xl border border-slate-100">
-                                                {['Cash Return', 'Store Credit'].map(type => (
+                                                {['Cash Return', 'Store Credit', 'Exchange'].map(type => (
                                                     <button
                                                         key={type}
                                                         type="button"
@@ -490,45 +700,125 @@ const Returns = () => {
                             ) : (recentReturnsData || []).length === 0 ? (
                                 <p className="text-xs font-bold text-slate-400 text-center py-10 italic">No recent returns found.</p>
                             ) : (
-                                recentReturnsData.slice(0, 10).map((ret, idx) => (
-                                    <div key={idx} className="p-4 bg-slate-50/50 rounded-2xl border border-slate-100 group">
-                                        <div className="flex justify-between items-start mb-2">
-                                            <span className="text-[11px] font-black text-slate-900">#{ret.originalInvoiceNumber}</span>
-                                            <span className="text-[11px] font-black text-red-500">-{(ret.totalRefundAmount || 0).toLocaleString()}</span>
-                                        </div>
-                                        <div className="flex items-center justify-between">
-                                            <span className="text-[10px] font-bold text-slate-400 uppercase">By: {ret.returnedByEmployeeId || 'Admin'}</span>
-                                            <div className="flex gap-1">
-                                                <button
-                                                    onClick={() => handleThermalPrint(ret)}
-                                                    className="p-2 hover:bg-slate-900 hover:text-white rounded-lg transition-all text-slate-400"
-                                                    title="Thermal Print"
-                                                >
-                                                    <Printer className="w-4 h-4" />
-                                                </button>
-                                                <button
-                                                    onClick={() => handleStandardPrint(ret)}
-                                                    className="p-2 hover:bg-blue-600 hover:text-white rounded-lg transition-all text-blue-500 font-black text-[9px]"
-                                                    title="Mall Style Credit Note"
-                                                >
-                                                    MALL
-                                                </button>
-                                                <button
-                                                    onClick={() => downloadReturnReceipt(ret._id)}
-                                                    className="p-2 hover:bg-slate-900 hover:text-white rounded-lg transition-all text-slate-400"
-                                                    title="Download PDF"
-                                                >
-                                                    <Download className="w-4 h-4" />
-                                                </button>
+                                recentReturnsData.slice(0, 10).map((ret, idx) => {
+                                    const isCash = ret.returnType === 'Cash Return';
+                                    const isCredit = ret.returnType === 'Store Credit';
+                                    const isExchange = ret.returnType === 'Exchange';
+
+                                    const typeStyles = expandedReturnId === ret._id
+                                        ? 'bg-white border-shifa-blue shadow-lg'
+                                        : isCash ? 'border-red-100 bg-red-50/40 text-red-900 shadow-sm'
+                                            : isCredit ? 'border-indigo-100 bg-indigo-50/40 text-indigo-900 shadow-sm'
+                                                : isExchange ? 'border-amber-100 bg-amber-50/40 text-amber-900 shadow-sm'
+                                                    : 'bg-slate-50/50 border-slate-100';
+
+                                    return (
+                                        <div key={idx} className={`p-4 rounded-2xl border transition-all ${typeStyles}`}>
+                                            <div
+                                                className="flex justify-between items-start mb-2 cursor-pointer"
+                                                onClick={() => setExpandedReturnId(expandedReturnId === ret._id ? null : ret._id)}
+                                            >
+                                                <div className="flex items-center gap-2">
+                                                    {expandedReturnId === ret._id ? <ChevronUp className="w-3 h-3 text-shifa-blue" /> : <ChevronDown className={`w-3 h-3 ${isCash ? 'text-red-400' : isCredit ? 'text-indigo-400' : 'text-slate-400'}`} />}
+                                                    <span className="text-[11px] font-black uppercase tracking-tight">#{ret.originalInvoiceNumber}</span>
+                                                </div>
+                                                <span className={`text-[11px] font-black ${isCash ? 'text-red-600' : isCredit ? 'text-indigo-600' : 'text-slate-900'}`}>
+                                                    -{(ret.totalRefundAmount || 0).toLocaleString()}
+                                                </span>
+                                            </div>
+
+                                            <AnimatePresence>
+                                                {expandedReturnId === ret._id && (
+                                                    <motion.div
+                                                        initial={{ height: 0, opacity: 0 }}
+                                                        animate={{ height: 'auto', opacity: 1 }}
+                                                        exit={{ height: 0, opacity: 0 }}
+                                                        className="overflow-hidden border-t border-slate-100 mt-2 pt-2 space-y-2"
+                                                    >
+                                                        {ret.items.map((item, i) => (
+                                                            <div key={i} className="flex justify-between text-[9px] font-bold">
+                                                                <span className="text-slate-600 truncate mr-2">{item.name} x {item.quantity}</span>
+                                                                <span className="text-slate-900 whitespace-nowrap">PKR {item.subtotal?.toLocaleString()}</span>
+                                                            </div>
+                                                        ))}
+                                                        <div className="bg-slate-50 p-2 rounded-lg text-[8px] font-bold text-slate-500 italic mt-1">
+                                                            Reason: {ret.reason}
+                                                        </div>
+                                                    </motion.div>
+                                                )}
+                                            </AnimatePresence>
+
+                                            <div className="flex items-center justify-between pt-2 border-t border-slate-100/50 mt-2">
+                                                <span className="text-[10px] font-bold text-slate-400 uppercase">By: {ret.returnedByEmployeeId || 'Admin'}</span>
+                                                <div className="flex gap-1">
+                                                    <button
+                                                        onClick={() => handleThermalPrint(ret)}
+                                                        className="p-2 hover:bg-slate-900 hover:text-white rounded-lg transition-all text-slate-400"
+                                                        title="Thermal Print"
+                                                    >
+                                                        <Printer className="w-4 h-4" />
+                                                    </button>
+                                                    <button
+                                                        onClick={() => handleStandardPrint(ret)}
+                                                        className="p-2 hover:bg-blue-600 hover:text-white rounded-lg transition-all text-blue-500 font-black text-[9px]"
+                                                        title="Mall Style Credit Note"
+                                                    >
+                                                        MALL
+                                                    </button>
+                                                    <button
+                                                        onClick={() => downloadReturnReceipt(ret._id)}
+                                                        className="p-2 hover:bg-slate-900 hover:text-white rounded-lg transition-all text-slate-400"
+                                                        title="Download PDF"
+                                                    >
+                                                        <Download className="w-4 h-4" />
+                                                    </button>
+                                                </div>
                                             </div>
                                         </div>
-                                    </div>
-                                ))
+                                    );
+                                })
                             )}
                         </div>
                     </div>
                 </div>
             </div>
+
+            <AnimatePresence>
+                {showConfirm && (
+                    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md">
+                        <motion.div
+                            initial={{ scale: 0.9, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.9, opacity: 0 }}
+                            className="bg-white w-full max-w-sm rounded-[3rem] shadow-2xl p-10"
+                        >
+                            <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-6">
+                                <AlertTriangle className="text-red-500 w-8 h-8" />
+                            </div>
+                            <h2 className="text-2xl font-black text-slate-900 text-center mb-2">Confirm Return</h2>
+                            <p className="text-slate-500 font-bold text-center mb-8 text-sm">
+                                You are about to return <span className="text-red-500">{itemsCount}</span> line items worth <span className="text-slate-900 font-black">PKR {liveRefundTotal.toLocaleString()}</span>. This action updates stock levels and ledger counts.
+                            </p>
+
+                            <div className="space-y-3">
+                                <Button
+                                    onClick={confirmProcessReturn}
+                                    className="w-full py-4 bg-red-500 hover:bg-red-600 border-none text-[10px] font-black tracking-widest uppercase"
+                                >
+                                    Yes, Authorize Audit
+                                </Button>
+                                <Button
+                                    onClick={() => setShowConfirm(false)}
+                                    variant="secondary"
+                                    className="w-full py-4 text-[10px] font-black uppercase tracking-widest border-none"
+                                >
+                                    No, Keep Reviewing
+                                </Button>
+                            </div>
+                        </motion.div>
+                    </div>
+                )}
+            </AnimatePresence>
 
             <AnimatePresence>
                 {showReturnSuccess && (

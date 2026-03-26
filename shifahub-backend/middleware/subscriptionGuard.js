@@ -23,6 +23,15 @@ export const subscriptionGuard = (requiredFeature = null) => {
                 return res.status(404).json({ msg: 'Store not found.' });
             }
 
+            // 0. Bypasses for Essential Renewal Routes
+            const allowedPaths = [
+                '/api/subscription',
+                '/api/payments',
+                '/api/auth/logout'
+            ];
+            const isAllowed = allowedPaths.some(path => req.originalUrl.startsWith(path));
+            if (isAllowed) return next();
+
             // 1. Basic Status Check
             if (store.isBlocked) {
                 return res.status(403).json({

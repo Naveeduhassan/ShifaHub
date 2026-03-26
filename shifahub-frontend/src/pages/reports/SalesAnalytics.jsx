@@ -16,11 +16,13 @@ import {
     ResponsiveContainer, BarChart, Bar, Legend, Cell,
     ComposedChart, Line
 } from 'recharts';
-import moment from 'moment';
+import { format, subDays, startOfMonth, endOfMonth } from 'date-fns';
+
 import api from '../../utils/axios';
 import Skeleton from '../../components/ui/Skeleton';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import ReportTabs from '../../components/reports/ReportTabs';
 
 const SalesAnalytics = () => {
     const { t, i18n } = useTranslation();
@@ -51,12 +53,13 @@ const SalesAnalytics = () => {
             } else if (dateRange === '1') {
                 url += `?date=${new Date().toISOString().split('T')[0]}`;
             } else if (dateRange === 'this-month') {
-                url += `?startDate=${moment().startOf('month').format('YYYY-MM-DD')}&endDate=${moment().endOf('month').format('YYYY-MM-DD')}`;
+                url += `?startDate=${format(startOfMonth(new Date()), 'yyyy-MM-dd')}&endDate=${format(endOfMonth(new Date()), 'yyyy-MM-dd')}`;
             } else {
-                const start = moment().subtract(parseInt(dateRange) - 1, 'days').format('YYYY-MM-DD');
-                const end = moment().format('YYYY-MM-DD');
+                const start = format(subDays(new Date(), parseInt(dateRange) - 1), 'yyyy-MM-dd');
+                const end = format(new Date(), 'yyyy-MM-dd');
                 url += `?startDate=${start}&endDate=${end}`;
             }
+
             const res = await api.get(url);
             return res.data;
         }
@@ -80,8 +83,9 @@ const SalesAnalytics = () => {
         queryKey: ['advanced-sales-med', dateRange, customDates],
         queryFn: async () => {
             const params = {
-                startDate: dateRange === 'custom' ? customDates.start : moment().subtract(parseInt(dateRange || 30), 'days').format('YYYY-MM-DD'),
-                endDate: dateRange === 'custom' ? customDates.end : moment().format('YYYY-MM-DD'),
+                startDate: dateRange === 'custom' ? customDates.start : format(subDays(new Date(), parseInt(dateRange || 30)), 'yyyy-MM-dd'),
+                endDate: dateRange === 'custom' ? customDates.end : format(new Date(), 'yyyy-MM-dd'),
+
                 groupBy: 'medicine'
             };
             const res = await api.get(`/report/advanced-sales`, { params });
@@ -93,8 +97,9 @@ const SalesAnalytics = () => {
         queryKey: ['advanced-sales-comp', dateRange, customDates],
         queryFn: async () => {
             const params = {
-                startDate: dateRange === 'custom' ? customDates.start : moment().subtract(parseInt(dateRange || 30), 'days').format('YYYY-MM-DD'),
-                endDate: dateRange === 'custom' ? customDates.end : moment().format('YYYY-MM-DD'),
+                startDate: dateRange === 'custom' ? customDates.start : format(subDays(new Date(), parseInt(dateRange || 30)), 'yyyy-MM-dd'),
+                endDate: dateRange === 'custom' ? customDates.end : format(new Date(), 'yyyy-MM-dd'),
+
                 groupBy: 'manufacturer'
             };
             const res = await api.get(`/report/advanced-sales`, { params });
@@ -125,27 +130,33 @@ const SalesAnalytics = () => {
 
     const generatePDF = (type = 'master') => {
         const doc = new jsPDF();
-        const primaryColor = [79, 70, 229]; // Indigo-600
         const pageWidth = doc.internal.pageSize.getWidth();
-        const timestamp = moment().format('YYYY-MM-DD HH:mm');
+        const timestamp = format(new Date(), 'yyyy-MM-dd HH:mm');
 
-        // Professional Header
-        doc.setFillColor(15, 23, 42); // Slate-900
-        doc.rect(0, 0, pageWidth, 45, 'F');
-        doc.setTextColor(255, 255, 255);
-        doc.setFontSize(24);
+        // Minimalist Header
+        doc.setFontSize(22);
         doc.setFont('helvetica', 'bold');
-        doc.text('SHIFAHUB INTELLIGENCE', 14, 22);
+        doc.setTextColor(0, 0, 0);
+        doc.text('SHIFAHUB', 14, 25);
+        
         doc.setFontSize(10);
+        doc.setFont('helvetica', 'bold');
+        doc.text(`${type.toUpperCase()} ANALYTICS REPORT`, 14, 32);
+        
         doc.setFont('helvetica', 'normal');
-        doc.setTextColor(199, 210, 254); // Indigo-200
-        doc.text(`${type.toUpperCase()} ANALYTICS REPORT | Generated: ${timestamp}`, 14, 32);
-        doc.text(`Period: ${dateRange === 'custom' ? `${customDates.start} to ${customDates.end}` : `${dateRange} Days Analysis`}`, 14, 38);
+        doc.setTextColor(100, 100, 100);
+        doc.text(`Generated: ${timestamp}`, 14, 38);
+        doc.text(`Period: ${dateRange === 'custom' ? `${customDates.start} to ${customDates.end}` : `${dateRange} Days Analysis`}`, 14, 43);
+
+        // Header Line separator
+        doc.setDrawColor(0, 0, 0);
+        doc.setLineWidth(0.5);
+        doc.line(14, 48, pageWidth - 14, 48);
 
         if (type === 'master') {
             // Master Summary Section
-            doc.setTextColor(15, 23, 42);
-            doc.setFontSize(16);
+            doc.setTextColor(0, 0, 0);
+            doc.setFontSize(14);
             doc.setFont('helvetica', 'bold');
             doc.text('Executive Financial Summary', 14, 60);
 
@@ -163,15 +174,23 @@ const SalesAnalytics = () => {
                 head: [['Financial Metric', 'Value']],
                 body: summaryRows,
                 theme: 'striped',
-                headStyles: { fillColor: primaryColor, fontSize: 10, cellPadding: 4 },
-                bodyStyles: { fontSize: 9, cellPadding: 3 },
+                headStyles: { 
+                    fillColor: [248, 250, 252], 
+                    textColor: [0, 0, 0],
+                    fontSize: 9, 
+                    cellPadding: 4,
+                    lineColor: [0, 0, 0],
+                    lineWidth: { bottom: 0.2 }
+                },
+                bodyStyles: { fontSize: 9, cellPadding: 3, textColor: [50, 50, 50] },
                 margin: { left: 14, right: 14 }
             });
 
             // Growth Insights
             if (growthData?.vitality) {
                 const nextY = (doc).lastAutoTable.finalY + 15;
-                doc.setFontSize(14);
+                doc.setFontSize(12);
+                doc.setTextColor(0, 0, 0);
                 doc.text('Business Vitality Indices', 14, nextY);
                 const vitalityRows = [
                     ['Inventory Turnover Ratio', growthData.vitality.turnoverRatio?.toString() || '0'],
@@ -182,19 +201,20 @@ const SalesAnalytics = () => {
                     startY: nextY + 5,
                     body: vitalityRows,
                     theme: 'plain',
-                    bodyStyles: { fontSize: 9, fontStyle: 'bold' }
+                    bodyStyles: { fontSize: 9, fontStyle: 'bold', textColor: [0, 0, 0] }
                 });
             }
         }
 
         if (type === 'medicine' || type === 'master') {
             const startY = type === 'master' ? (doc).lastAutoTable.finalY + 15 : 60;
-            doc.setFontSize(16);
+            doc.setFontSize(14);
             doc.setFont('helvetica', 'bold');
+            doc.setTextColor(0, 0, 0);
             doc.text('Medicine-Wise Performance Audit', 14, startY);
 
             const tableRows = (medAuditData?.report || []).map(row => [
-                row.name,
+                row.name.toUpperCase(),
                 row.totalQuantity.toString(),
                 formatCurrency(row.totalRevenue),
                 formatCurrency(row.totalProfit),
@@ -204,11 +224,25 @@ const SalesAnalytics = () => {
             if (tableRows.length > 0) {
                 autoTable(doc, {
                     startY: startY + 5,
-                    head: [['Medicine Name', 'Qty Sold', 'Revenue', 'Profit', 'Margin']],
+                    head: [['Medicine Description', 'Qty Sold', 'Revenue', 'Profit', 'Margin']],
                     body: tableRows,
                     theme: 'grid',
-                    headStyles: { fillColor: [16, 185, 129] }, // Emerald-500
-                    styles: { fontSize: 8 }
+                    headStyles: { 
+                        fillColor: [248, 250, 252], 
+                        textColor: [0, 0, 0],
+                        fontSize: 8,
+                        fontStyle: 'bold',
+                        lineColor: [0, 0, 0],
+                        lineWidth: { bottom: 0.1 }
+                    },
+                    styles: { 
+                        fontSize: 8,
+                        cellPadding: 3,
+                        lineColor: [230, 230, 230]
+                    },
+                    columnStyles: {
+                        0: { fontStyle: 'bold' }
+                    }
                 });
             } else {
                 doc.setFontSize(10);
@@ -219,12 +253,13 @@ const SalesAnalytics = () => {
 
         if (type === 'company' || type === 'master') {
             const startY = (doc).lastAutoTable?.finalY ? (doc).lastAutoTable.finalY + 15 : 60;
-            doc.setFontSize(16);
+            doc.setFontSize(14);
             doc.setFont('helvetica', 'bold');
+            doc.setTextColor(0, 0, 0);
             doc.text('Company-Wise Contribution Audit', 14, startY);
 
             const tableRows = (companyAuditData?.report || []).map(row => [
-                row.name,
+                row.name.toUpperCase(),
                 row.totalQuantity.toString(),
                 formatCurrency(row.totalRevenue),
                 formatCurrency(row.totalProfit)
@@ -233,11 +268,17 @@ const SalesAnalytics = () => {
             if (tableRows.length > 0) {
                 autoTable(doc, {
                     startY: startY + 5,
-                    head: [['Company/Manufacturer', 'Qty Sold', 'Total Revenue', 'Total Profit']],
+                    head: [['Company / Manufacturer', 'Qty Sold', 'Total Revenue', 'Total Profit']],
                     body: tableRows,
-                    theme: 'grid',
-                    headStyles: { fillColor: [79, 70, 229] }, // Indigo-600
-                    styles: { fontSize: 8 }
+                    theme: 'striped',
+                    headStyles: { 
+                        fillColor: [248, 250, 252], 
+                        textColor: [0, 0, 0],
+                        fontSize: 8,
+                        lineColor: [0, 0, 0],
+                        lineWidth: { bottom: 0.1 }
+                    },
+                    styles: { fontSize: 8, cellPadding: 3 }
                 });
             } else {
                 doc.setFontSize(10);
@@ -246,7 +287,18 @@ const SalesAnalytics = () => {
             }
         }
 
-        doc.save(`ShifaHub_${type.toUpperCase()}_Report_${moment().format('YYYYMMDD')}.pdf`);
+        // Footer note
+        const finalY = (doc).lastAutoTable?.finalY || 100;
+        doc.setFontSize(8);
+        doc.setTextColor(150, 150, 150);
+        doc.text('Electronic Health Records powered by ShifaHub Digital Systems', pageWidth / 2, 282, { align: 'center' });
+        
+        doc.setFontSize(6.5);
+        doc.setTextColor(200, 200, 200);
+        doc.text('SOFTWARE BY : NH TECHLABS', pageWidth / 2, 288, { align: 'center' });
+
+        doc.save(`ShifaHub_${type.toUpperCase()}_Report_${format(new Date(), 'yyyyMMdd')}.pdf`);
+
     };
 
     const tabs = [
@@ -267,6 +319,8 @@ const SalesAnalytics = () => {
             className={`space-y-8 pb-20 ${isRtl ? 'font-urdu' : ''}`}
             dir={isRtl ? 'rtl' : 'ltr'}
         >
+            <ReportTabs />
+
             {/* Command Header */}
             <div className="bg-slate-900 p-10 rounded-[3.5rem] text-white relative shadow-2xl shadow-indigo-100">
                 <div className="absolute top-0 right-0 p-20 opacity-10 blur-3xl bg-indigo-500 w-96 h-96 rounded-full -mr-48 -mt-48" />
@@ -413,7 +467,7 @@ const SalesAnalytics = () => {
                     <h3 className="text-2xl font-black text-slate-900 mb-10 tracking-tight italic">Performance Pulse</h3>
                     <div className="h-[400px] w-full relative">
                         {chartsReady && (
-                            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0} aspect={1.5} debounce={200}>
+                            <ResponsiveContainer width="100%" aspect={1.5} minWidth={10} minHeight={10} debounce={200}>
                                 <AreaChart data={summaryData?.chartData}>
                                     <defs>
                                         <linearGradient id="colorPulse" x1="0" y1="0" x2="0" y2="1">
@@ -424,7 +478,8 @@ const SalesAnalytics = () => {
                                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                                     <XAxis
                                         dataKey="date"
-                                        tickFormatter={(str) => moment(str).format('DD MMM')}
+                                        tickFormatter={(str) => format(new Date(str), 'dd MMM')}
+
                                         axisLine={false}
                                         tickLine={false}
                                         tick={{ fill: '#94a3b8', fontSize: 10, fontWeight: 900 }}
@@ -457,12 +512,13 @@ const SalesAnalytics = () => {
                         <h3 className="text-2xl font-black text-slate-900 mb-10 tracking-tight italic">Profitability Trends</h3>
                         <div className="h-[500px] w-full relative">
                             {chartsReady && (
-                                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0} aspect={1} debounce={200}>
+                                <ResponsiveContainer width="100%" aspect={1} minWidth={10} minHeight={10} debounce={200}>
                                     <AreaChart data={profitData?.chartData}>
                                         <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                                         <XAxis
                                             dataKey="date"
-                                            tickFormatter={(str) => moment(str).format('DD MMM')}
+                                            tickFormatter={(str) => format(new Date(str), 'dd MMM')}
+
                                             axisLine={false}
                                             tickLine={false}
                                             tick={{ fill: '#94a3b8', fontSize: 10, fontWeight: 900 }}
@@ -532,7 +588,7 @@ const SalesAnalytics = () => {
 
                     <div className="h-[450px] w-full relative">
                         {chartsReady && (
-                            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0} aspect={1.2} debounce={200}>
+                            <ResponsiveContainer width="100%" aspect={1.2} minWidth={10} minHeight={10} debounce={200}>
                                 <BarChart data={(auditGroupBy === 'manufacturer' ? companyAuditData : medAuditData)?.report?.slice(0, 10)}>
                                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                                     <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#94a3b8', fontSize: 10, fontWeight: 900 }} />
@@ -596,7 +652,7 @@ const SalesAnalytics = () => {
                     </h3>
                     <div className="h-[500px] w-full relative">
                         {chartsReady && (
-                            <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0} aspect={1.5} debounce={200}>
+                            <ResponsiveContainer width="100%" aspect={1.5} minWidth={10} minHeight={10} debounce={200}>
                                 <ComposedChart data={trends}>
                                     <defs>
                                         <linearGradient id="colorGrowth" x1="0" y1="0" x2="0" y2="1">

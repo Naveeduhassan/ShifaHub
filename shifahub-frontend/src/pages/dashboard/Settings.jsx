@@ -39,6 +39,7 @@ import toast from 'react-hot-toast';
 
 import api from '../../utils/axios';
 import BackupRestore from '../../components/settings/BackupRestore';
+import ContextualHelp from '../../components/help/ContextualHelp';
 
 const Settings = () => {
     const { t, i18n } = useTranslation();
@@ -264,6 +265,7 @@ const Settings = () => {
                     <h1 className="text-4xl font-black text-slate-900 tracking-tight flex items-center gap-3">
                         <SettingsIcon className="text-shifa-blue w-10 h-10" />
                         {t('settings')}
+                        <ContextualHelp articleId="User Roles & Security" />
                     </h1>
                     <p className="text-slate-500 font-medium mt-1 ml-1">
                         {isRtl ? 'اپنے اسٹور کی معلومات اور ترتیبات تبدیل کریں' : 'Manage your store profile and system preferences'}

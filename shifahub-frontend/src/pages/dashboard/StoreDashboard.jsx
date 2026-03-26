@@ -27,6 +27,8 @@ import { useNavigate } from 'react-router-dom';
 import api from '../../utils/axios';
 import toast from 'react-hot-toast';
 import Skeleton from '../../components/ui/Skeleton';
+import OnboardingTour from '../../components/help/OnboardingTour';
+import ContextualHelp from '../../components/help/ContextualHelp';
 
 
 
@@ -45,6 +47,22 @@ const StoreDashboard = () => {
 
     const [activeTab, setActiveTab] = useState('sales');
     const [visibleBroadcasts, setVisibleBroadcasts] = useState([]);
+    const [showOnboarding, setShowOnboarding] = useState(false);
+
+    const { data: user, refetch: refetchUser } = useQuery({
+        queryKey: ['user-profile'],
+        queryFn: async () => {
+            const res = await api.get('/auth/me');
+            return res.data;
+        }
+    });
+
+
+    useEffect(() => {
+        if (user && user.hasCompletedOnboarding === false && user.role === 'owner') {
+            setShowOnboarding(true);
+        }
+    }, [user]);
 
     useEffect(() => {
         if (stats?.broadcasts?.length > 0) {
@@ -176,14 +194,22 @@ const StoreDashboard = () => {
         <motion.div
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
-            className={`space-y-8 ${isRtl ? 'font-urdu text-right' : ''}`}
+            className={`p-4 md:p-8 space-y-10 min-h-screen pb-20 ${isRtl ? 'font-urdu' : ''}`}
             dir={isRtl ? 'rtl' : 'ltr'}
         >
+            {showOnboarding && (
+                <OnboardingTour onComplete={() => {
+                    setShowOnboarding(false);
+                    refetchUser();
+                }} />
+            )}
+            {/* Header: Greeting & Quick Stats */}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
                 <div>
                     <h1 className="text-4xl font-black text-slate-900 tracking-tight flex items-center gap-3">
                         <LayoutDashboard className="text-shifa-blue w-10 h-10" />
                         {t('dashboard')}
+                        <ContextualHelp articleId="User Roles & Security" />
                     </h1>
                     <div className="text-slate-500 font-medium mt-1 ml-1 flex items-center gap-2">
                         {t('welcomeBack')}
@@ -216,6 +242,38 @@ const StoreDashboard = () => {
                     </div>
                 </div>
             </div>
+
+            {/* Global Backup Risk Banner */}
+            {(() => {
+                const lastDate = stats?.backupSettings?.lastBackupDate ? new Date(stats.backupSettings.lastBackupDate) : null;
+                const isOutdated = lastDate ? (new Date() - lastDate) / (1000 * 60 * 60 * 24) > 10 : true;
+                const status = stats?.backupSettings?.lastBackupStatus;
+
+                if (isOutdated && status === 'success') {
+                    return (
+                        <motion.div
+                            initial={{ opacity: 0, y: -20 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            className="p-4 bg-amber-500 text-white rounded-2xl flex items-center justify-between shadow-lg shadow-amber-500/20 mb-2"
+                        >
+                            <div className="flex items-center gap-3">
+                                <ShieldAlert className="w-6 h-6 animate-pulse" />
+                                <div>
+                                    <p className="font-black text-sm">Backup Highly Outdated</p>
+                                    <p className="text-[10px] font-bold opacity-80">Your database hasn't been snapshot in over 10 days. Risk of data loss detected.</p>
+                                </div>
+                            </div>
+                            <button
+                                onClick={() => navigate('/dashboard/settings?tab=backup')}
+                                className="px-5 py-2 bg-white text-amber-600 rounded-xl text-[10px] font-black uppercase tracking-widest hover:bg-slate-50 transition-colors shadow-sm"
+                            >
+                                Secure Now
+                            </button>
+                        </motion.div>
+                    );
+                }
+                return null;
+            })()}
 
             {/* Global Broadcasts */}
             <AnimatePresence>
@@ -276,7 +334,13 @@ const StoreDashboard = () => {
                     <div className="flex items-center gap-3">
                         <AlertTriangle className="w-6 h-6 shrink-0" />
                         <div>
-                            <p className="font-bold">{stats.subscriptionAlert.type === 'danger' ? 'Subscription Expired' : 'Action Required'}</p>
+                            <p className="font-bold">
+                                {stats.subscriptionAlert.status === 'grace_period'
+                                    ? (isRtl ? 'گریس پیریڈ فعال ہے' : 'Grace Period Active')
+                                    : stats.subscriptionAlert.type === 'danger'
+                                        ? (isRtl ? 'سبسکرپشن ختم ہو گئی ہے' : 'Subscription Expired')
+                                        : (isRtl ? 'توجہ فرمائیں' : 'Action Required')}
+                            </p>
                             <p className="text-sm">{stats.subscriptionAlert.message}</p>
                         </div>
                     </div>
@@ -311,38 +375,63 @@ const StoreDashboard = () => {
                         </button>
                     </div>
 
-                    <div className="md:col-span-3 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden relative">
+                    <div className="md:col-span-2 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm overflow-hidden relative">
                         <div className="absolute top-0 right-0 w-32 h-32 bg-shifa-blue/5 rounded-full blur-3xl -translate-y-1/2 translate-x-1/2" />
                         <span className="text-[10px] font-black uppercase tracking-widest text-slate-400 block mb-4">Active Services & Add-ons</span>
-                        <div className="flex flex-wrap gap-3">
+                        <div className="flex flex-wrap gap-2">
                             {stats?.optionalExtras?.hasScannerSupport && (
-                                <div className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-shifa-blue rounded-xl border border-blue-100 shadow-sm">
-                                    <Cpu className="w-3.5 h-3.5" />
-                                    <span className="text-[10px] font-black uppercase">Scanner Support</span>
+                                <div className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-shifa-blue rounded-xl border border-blue-100">
+                                    <Cpu className="w-3 h-3" />
+                                    <span className="text-[9px] font-black uppercase tracking-tighter">Scanner Support</span>
                                 </div>
                             )}
                             {stats?.optionalExtras?.hasManagedBackups && (
-                                <div className="flex items-center gap-2 px-4 py-2 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100 shadow-sm">
-                                    <Database className="w-3.5 h-3.5" />
-                                    <span className="text-[10px] font-black uppercase">Cloud Backups</span>
-                                </div>
-                            )}
-                            {stats?.optionalExtras?.hasCustomDev && (
-                                <div className="flex items-center gap-2 px-4 py-2 bg-amber-50 text-amber-600 rounded-xl border border-amber-100 shadow-sm">
-                                    <Sparkles className="w-3.5 h-3.5" />
-                                    <span className="text-[10px] font-black uppercase">Custom Dev active</span>
-                                </div>
-                            )}
-                            {stats?.optionalExtras?.hasHosting && (
-                                <div className="flex items-center gap-2 px-4 py-2 bg-indigo-50 text-indigo-600 rounded-xl border border-indigo-100 shadow-sm">
-                                    <Globe className="w-3.5 h-3.5" />
-                                    <span className="text-[10px] font-black uppercase">Managed Domain</span>
+                                <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100">
+                                    <Database className="w-3 h-3" />
+                                    <span className="text-[9px] font-black uppercase tracking-tighter">Cloud Backups</span>
                                 </div>
                             )}
                             {!Object.values(stats?.optionalExtras || {}).some(v => v === true) && (
-                                <p className="text-xs text-slate-300 font-bold italic py-2">No optional extras currently active.</p>
+                                <p className="text-[10px] text-slate-300 font-bold italic">No active extras.</p>
                             )}
                         </div>
+                    </div>
+
+                    <div className="md:col-span-1 bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex flex-col justify-between relative group cursor-pointer" onClick={() => navigate('/dashboard/settings?tab=backup')}>
+                        <div className="flex items-center justify-between mb-2">
+                            <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Backup Health</span>
+                            {(() => {
+                                const lastDate = stats?.backupSettings?.lastBackupDate ? new Date(stats.backupSettings.lastBackupDate) : null;
+                                const isOutdated = lastDate ? (new Date() - lastDate) / (1000 * 60 * 60 * 24) > 10 : true;
+                                const status = stats?.backupSettings?.lastBackupStatus;
+
+                                return (
+                                    <div className="flex items-center gap-2">
+                                        {isOutdated && status === 'success' && <AlertTriangle className="w-3 h-3 text-amber-500 animate-pulse" />}
+                                        <div className={`w-2 h-2 rounded-full ${status === 'success' ? (isOutdated ? 'bg-amber-500' : 'bg-green-500 animate-pulse') : 'bg-red-500'}`} />
+                                    </div>
+                                );
+                            })()}
+                        </div>
+                        <div>
+                            {(() => {
+                                const lastDate = stats?.backupSettings?.lastBackupDate ? new Date(stats.backupSettings.lastBackupDate) : null;
+                                const isOutdated = lastDate ? (new Date() - lastDate) / (1000 * 60 * 60 * 24) > 10 : true;
+                                const status = stats?.backupSettings?.lastBackupStatus;
+
+                                return (
+                                    <>
+                                        <p className={`text-xl font-black leading-none ${status === 'success' ? (isOutdated ? 'text-amber-600' : 'text-slate-900') : 'text-red-600'}`}>
+                                            {status === 'success' ? (isOutdated ? 'Outdated' : 'Protected') : 'Risk Detected'}
+                                        </p>
+                                        <p className="text-[10px] font-bold text-slate-400 mt-1">
+                                            Last: {lastDate ? lastDate.toLocaleDateString() : 'Never'}
+                                        </p>
+                                    </>
+                                );
+                            })()}
+                        </div>
+                        <div className="absolute inset-0 bg-shifa-blue/0 group-hover:bg-shifa-blue/[0.02] transition-colors rounded-[2rem]" />
                     </div>
                 </div>
             )}

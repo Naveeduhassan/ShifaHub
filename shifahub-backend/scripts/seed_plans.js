@@ -8,54 +8,55 @@ dotenv.config();
 const plans = [
     {
         name: 'Standard',
-        price: 5000,
+        price: 12000,
         duration: 1,
         durationType: 'monthly',
         maxStaff: 5,
-        maxMedicines: 1000000, // Effectively "Unlimited"
+        maxMedicines: 5000,
         features: [
-            'Unlimited Medicines (Inventory)',
-            'Up to 5 Staff Users',
-            'POS & Retail Billing',
-            'Low Stock & Expiry Alerts',
-            'Basic Sales Reports',
-            'Thermal Printer Support'
+            'Intelligent POS & Retail Billing',
+            'One-Click Global Catalog Import',
+            'Batch-Wise Expiry & Low Stock Alerts',
+            'Basic Inventory Management',
+            'Essential Sales Reports',
+            'Support for 5 Staff Members'
         ],
         featureKeys: [
             'pos_billing',
-            'inventory_unlimited',
-            'low_stock_alerts',
-            'basic_reports',
-            'thermal_printing'
+            'global_catalog_import',
+            'expiry_alerts',
+            'inventory_basic',
+            'sales_reports'
         ],
         isActive: true
     },
     {
         name: 'Professional',
-        price: 12000,
+        price: 15000,
         duration: 1,
         durationType: 'monthly',
         maxStaff: 10,
-        maxMedicines: 1000000,
+        maxMedicines: 10000,
         features: [
-            'Everything in Standard',
-            'Up to 10 Staff Users',
-            'Customer & Supplier Ledgers',
-            'Expense Management',
-            'Advanced Financial Analytics',
-            'Profit/Loss Statements'
+            'Unified Financial Ledger (Khata 2.0)',
+            'Advanced Profit/Loss Analytics',
+            'Expense & Burn Rate Tracking',
+            'Financial Health Metrics',
+            'Smart Business Logic Insights',
+            'Support for 10 Staff Members',
+            'Returns & Reversals Protocol'
         ],
         featureKeys: [
             'pos_billing',
-            'inventory_unlimited',
-            'low_stock_alerts',
-            'basic_reports',
-            'thermal_printing',
-            'ledgers',
-            'expense_mgmt',
-            'financial_analytics',
-            'profit_loss',
-            'returns_management'
+            'global_catalog_import',
+            'expiry_alerts',
+            'inventory_basic',
+            'sales_reports',
+            'unified_ledger',
+            'advanced_analytics',
+            'expense_tracking',
+            'financial_health',
+            'smart_insights'
         ],
         isActive: true
     },
@@ -64,32 +65,33 @@ const plans = [
         price: 25000,
         duration: 1,
         durationType: 'monthly',
-        maxStaff: 20,
+        maxStaff: 15,
         maxMedicines: 1000000,
         features: [
-            'Everything in Professional',
-            'Up to 20 Staff Users',
-            'Multi-Terminal Support',
-            'Audit Logs & Security Info',
-            'Global Catalog Priority',
-            'Dedicated Accounts Manager'
+            'Immutable Security Audit Logs',
+            'Multi-Terminal POS Synchronization',
+            'Scheduled Data Backup System',
+            'Marketplace Add-on Access',
+            'Enterprise Custom Feature Support',
+            'Support for 15 Staff Members',
+            'Priority Platform Support'
         ],
         featureKeys: [
             'pos_billing',
-            'inventory_unlimited',
-            'low_stock_alerts',
-            'basic_reports',
-            'thermal_printing',
-            'ledgers',
-            'expense_mgmt',
-            'financial_analytics',
-            'profit_loss',
-            'returns_management',
-            'multi_terminal',
+            'global_catalog_import',
+            'expiry_alerts',
+            'inventory_basic',
+            'sales_reports',
+            'unified_ledger',
+            'advanced_analytics',
+            'expense_tracking',
+            'financial_health',
+            'smart_insights',
             'audit_logs',
-            'global_catalog_priority',
-            'dedicated_manager',
-            'ai_insights'
+            'multi_terminal',
+            'scheduled_backups',
+            'marketplace_access',
+            'custom_requests'
         ],
         isActive: true
     }

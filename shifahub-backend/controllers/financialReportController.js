@@ -241,91 +241,101 @@ export const generateCapitalAuditPDF = async (req, res) => {
             res.send(Buffer.concat(chunks));
         });
 
-        // --- PDF Generation Logic ---
-        const primaryColor = '#0f172a'; // Slate 900
-        const accentColor = '#4f46e5';   // Indigo 600
-        const emerald = '#059669';
-        const rose = '#e11d48';
+        // --- PDF Generation Logic (Modern Grayscale) ---
+        const primaryColor = '#000000'; 
+        const secondaryColor = '#4a5568';
+        const borderColor = '#e2e8f0';
+        const lightBg = '#f8fafc';
 
         // 1. Header
-        doc.rect(0, 0, 595, 120).fill(primaryColor);
-        doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(24).text(store?.name?.toUpperCase() || 'SHIFAHUB PHARMACY', 40, 40);
-        doc.fontSize(10).font('Helvetica').fillColor('#94a3b8').text('EXECUTIVE CAPITAL & LIQUIDITY AUDIT', 40, 70);
-        doc.font('Helvetica-Bold').fillColor('#ffffff').text(`DATE: ${moment().format('DD MMMM YYYY')}`, 400, 45, { align: 'right', width: 155 });
-        doc.font('Helvetica').fillColor('#94a3b8').text(`LOG ID: AUD-${Date.now().toString().slice(-8)}`, 400, 60, { align: 'right', width: 155 });
+        doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(26).text('SHIFAHUB', 40, 50);
+        doc.fontSize(10).font('Helvetica-Bold').text('EXECUTIVE CAPITAL AUDIT', 40, 80);
+        
+        doc.font('Helvetica').fillColor(secondaryColor).fontSize(9);
+        doc.text(store?.name?.toUpperCase() || '', 40, 95);
+        doc.text(`GENERATED: ${moment().format('DD MMMM YYYY | HH:mm')}`, 40, 107);
 
-        let y = 140;
+        // Header Line
+        doc.moveTo(40, 125).lineTo(555, 125).lineWidth(0.5).stroke(primaryColor);
+
+        let y = 150;
 
         // 2. Executive Summary
-        doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(14).text('I. EXECUTIVE LIQUIDITY SUMMARY', 40, y);
-        y += 25;
+        doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(14).text('FINANCIAL POSITION SUMMARY', 40, y);
+        y += 30;
 
-        // Liquidity Grid
-        const drawStat = (label, value, color, x, y) => {
-            doc.rect(x, y, 165, 70).fill('#f8fafc');
-            doc.rect(x, y, 165, 2).fill(color);
-            doc.fillColor('#64748b').font('Helvetica-Bold').fontSize(8).text(label.toUpperCase(), x + 15, y + 15);
-            doc.fillColor(primaryColor).fontSize(14).text(`PKR ${value.toLocaleString()}`, x + 15, y + 35);
+        // Liquidity Grid (Simplified)
+        const drawStat = (label, value, x, y) => {
+            doc.rect(x, y, 160, 60).lineWidth(0.2).stroke(borderColor);
+            doc.fillColor(secondaryColor).font('Helvetica-Bold').fontSize(8).text(label.toUpperCase(), x + 12, y + 15);
+            doc.fillColor(primaryColor).fontSize(13).text(`PKR ${value.toLocaleString()}`, x + 12, y + 32);
         };
 
-        drawStat('Total Receivables', health.receivables, emerald, 40, y);
-        drawStat('Total Payables', health.payables, rose, 215, y);
-        drawStat('Net Position', health.receivables - health.payables, accentColor, 390, y);
+        drawStat('Total Receivables', health.receivables, 40, y);
+        drawStat('Total Payables', health.payables, 215, y);
+        drawStat('Net Capital', health.receivables - health.payables, 390, y);
         y += 100;
 
         // 3. Receivables Audit (Top Debtors)
-        doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(14).text('II. RECEIVABLES AUDIT (TOP DEBTORS)', 40, y);
-        y += 25;
-
-        // Table Header
-        doc.rect(40, y, 515, 20).fill(primaryColor);
-        doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(9);
-        doc.text('CUSTOMER NAME', 55, y + 6);
-        doc.text('PHONE', 200, y + 6);
-        doc.text('LIMIT', 350, y + 6, { width: 80, align: 'right' });
-        doc.text('OUTSTANDING', 450, y + 6, { width: 90, align: 'right' });
+        doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(12).text('TOP CUSTOMER RECEIVABLES', 40, y);
         y += 20;
 
-        doc.fillColor(primaryColor).font('Helvetica').fontSize(10);
+        // Table Header
+        doc.rect(40, y, 515, 22).fill(lightBg);
+        doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(9);
+        doc.text('CUSTOMER ENTITY', 55, y + 7);
+        doc.text('CONTACT', 200, y + 7);
+        doc.text('CREDIT LIMIT', 350, y + 7, { width: 80, align: 'right' });
+        doc.text('OUTSTANDING', 450, y + 7, { width: 90, align: 'right' });
+        
+        doc.moveTo(40, y + 22).lineTo(555, y + 22).lineWidth(0.5).stroke(primaryColor);
+        y += 22;
+
+        doc.fillColor(primaryColor).font('Helvetica').fontSize(9);
         customers.forEach((c, i) => {
-            const rowColor = i % 2 === 0 ? '#ffffff' : '#f1f5f9';
-            doc.rect(40, y, 515, 25).fill(rowColor);
-            doc.fillColor(primaryColor).text(c.name, 55, y + 8);
+            if (y > 750) { doc.addPage(); y = 50; }
+            
+            doc.text(c.name.toUpperCase(), 55, y + 8);
             doc.text(c.phone || '-', 200, y + 8);
             doc.text(c.creditLimit?.toLocaleString() || '0', 350, y + 8, { width: 80, align: 'right' });
-            doc.fillColor(rose).font('Helvetica-Bold').text(c.outstandingBalance.toLocaleString(), 450, y + 8, { width: 90, align: 'right' });
+            doc.font('Helvetica-Bold').text(c.outstandingBalance.toLocaleString(), 450, y + 8, { width: 90, align: 'right' });
+            
+            doc.moveTo(40, y + 25).lineTo(555, y + 25).lineWidth(0.1).stroke(borderColor);
             doc.font('Helvetica');
             y += 25;
         });
-        y += 30;
+        y += 35;
 
         // 4. Payables Audit (Top Creditors)
-        doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(14).text('III. PAYABLES AUDIT (TOP CREDITORS)', 40, y);
-        y += 25;
-
-        // Table Header
-        doc.rect(40, y, 515, 20).fill(rose);
-        doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(9);
-        doc.text('SUPPLIER / COMPANY', 55, y + 6);
-        doc.text('OUTSTANDING BALANCE', 400, y + 6, { width: 140, align: 'right' });
+        if (y > 700) { doc.addPage(); y = 50; }
+        doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(12).text('TOP SUPPLIER PAYABLES', 40, y);
         y += 20;
 
+        // Table Header
+        doc.rect(40, y, 515, 22).fill(lightBg);
+        doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(9);
+        doc.text('SUPPLIER / DISTRIBUTOR', 55, y + 7);
+        doc.text('OUTSTANDING BALANCE', 400, y + 7, { width: 140, align: 'right' });
+        
+        doc.moveTo(40, y + 22).lineTo(555, y + 22).lineWidth(0.5).stroke(primaryColor);
+        y += 22;
+
         suppliers.forEach((s, i) => {
-            const rowColor = i % 2 === 0 ? '#ffffff' : '#fff1f2';
-            doc.rect(40, y, 515, 25).fill(rowColor);
-            doc.fillColor(primaryColor).font('Helvetica').text(`${s.company} (${s.name})`, 55, y + 8);
-            doc.fillColor(rose).font('Helvetica-Bold').text(s.outstandingBalance.toLocaleString(), 400, y + 8, { width: 140, align: 'right' });
+            if (y > 750) { doc.addPage(); y = 50; }
+            
+            doc.fillColor(primaryColor).font('Helvetica').text(s.company?.toUpperCase() || s.name?.toUpperCase(), 55, y + 8);
+            doc.font('Helvetica-Bold').text(s.outstandingBalance.toLocaleString(), 400, y + 8, { width: 140, align: 'right' });
+            
+            doc.moveTo(40, y + 25).lineTo(555, y + 25).lineWidth(0.1).stroke(borderColor);
+            doc.font('Helvetica');
             y += 25;
         });
 
-        // 5. Footer & Signature
-        const footerY = 750;
-        doc.rect(40, footerY - 10, 515, 1).fill('#cbd5e1');
-        doc.fillColor('#94a3b8').font('Helvetica').fontSize(8).text('GENERATED BY SHIFAHUB VIRTUAL CFO | DATA INTEGRITY GUARANTEED', 40, footerY);
-        doc.text(`VERIFICATION HASH: ${new mongoose.Types.ObjectId()}`, 40, footerY + 10);
-
-        doc.fillColor(primaryColor).font('Helvetica-Bold').fontSize(10).text('OFFICIAL REPRESENTATIVE', 400, footerY + 10, { align: 'right', width: 155 });
-        doc.rect(400, footerY + 25, 155, 1).fill(primaryColor);
+        // 5. Footer
+        const finalY = 780;
+        doc.moveTo(40, finalY).lineTo(555, finalY).lineWidth(0.2).stroke(borderColor);
+        doc.fillColor(secondaryColor).font('Helvetica').fontSize(7).text('THIS IS A SYSTEM-GENERATED AUDIT REPORT FROM SHIFAHUB DIGITAL ECOSYSTEM. ALL FIGURES ARE SUBJECT TO RECONCILIATION.', 40, finalY + 8, { align: 'center', width: 515 });
+        doc.fillColor('#cbd5e1').fontSize(6).text('SOFTWARE BY : NH TECHLABS', 40, finalY + 16, { align: 'center', width: 515 });
 
         doc.end();
 

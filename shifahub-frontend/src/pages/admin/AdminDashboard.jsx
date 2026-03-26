@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Users, Store, TrendingUp, ShoppingBag, DollarSign, ShieldAlert } from 'lucide-react';
 import { motion } from 'framer-motion';
 import api from '../../utils/axios';
 
 const AdminDashboard = () => {
+    const navigate = useNavigate();
     const [stats, setStats] = useState(null);
     const [activities, setActivities] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -28,10 +30,50 @@ const AdminDashboard = () => {
     }, []);
 
     const statCards = [
-        { title: 'Total Stores', value: stats?.totalStores || 0, icon: Store, color: 'text-blue-600', bg: 'bg-blue-100', subtitle: `${stats?.activeStores || 0} Active / ${stats?.expiredStores || 0} Expired` },
-        { title: 'Monthly Revenue (MRR)', value: `Rs. ${stats?.mrr?.toLocaleString() || 0}`, icon: TrendingUp, color: 'text-emerald-600', bg: 'bg-emerald-100', subtitle: 'Projected monthly income' },
-        { title: 'Total Revenue (GTV)', value: `Rs. ${stats?.totalRevenue?.toLocaleString() || 0}`, icon: DollarSign, color: 'text-green-600', bg: 'bg-green-100', subtitle: 'Global Transaction Volume' },
-        { title: 'Pending Approvals', value: stats?.pendingApproval || 0, icon: ShieldAlert, color: 'text-amber-600', bg: 'bg-amber-100', subtitle: 'New store requests' },
+        {
+            title: 'Total Stores',
+            value: stats?.totalStores || 0,
+            icon: Store,
+            color: 'text-blue-600',
+            bg: 'bg-blue-100',
+            subtitle: `${stats?.activeStores || 0} Active / ${stats?.expiredStores || 0} Expired`,
+            filter: 'all'
+        },
+        {
+            title: 'Monthly Revenue (MRR)',
+            value: `Rs. ${stats?.mrr?.toLocaleString() || 0}`,
+            icon: TrendingUp,
+            color: 'text-emerald-600',
+            bg: 'bg-emerald-100',
+            subtitle: 'Projected monthly income',
+            filter: 'paid'
+        },
+        {
+            title: 'Total Revenue (GTV)',
+            value: `Rs. ${stats?.totalRevenue?.toLocaleString() || 0}`,
+            icon: DollarSign,
+            color: 'text-green-600',
+            bg: 'bg-green-100',
+            subtitle: 'Global Transaction Volume'
+        },
+        {
+            title: 'Pending Payments',
+            value: stats?.pendingPayments || 0,
+            icon: DollarSign,
+            color: 'text-rose-600',
+            bg: 'bg-rose-100',
+            subtitle: 'Awaiting verification',
+            action: () => navigate('/admin/payments')
+        },
+        {
+            title: 'Pending Approvals',
+            value: stats?.pendingApproval || 0,
+            icon: ShieldAlert,
+            color: 'text-amber-600',
+            bg: 'bg-amber-100',
+            subtitle: 'New store requests',
+            filter: 'pending'
+        },
     ];
 
     if (loading) {
@@ -69,7 +111,11 @@ const AdminDashboard = () => {
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{ delay: index * 0.1 }}
-                        className="bg-white p-8 rounded-4xl shadow-xl shadow-slate-200/40 border border-slate-50 hover:shadow-2xl hover:shadow-slate-300/40 transition-all group overflow-hidden relative"
+                        onClick={() => {
+                            if (card.action) card.action();
+                            else if (card.filter) navigate('/admin/stores', { state: { filter: card.filter } });
+                        }}
+                        className={`bg-white p-8 rounded-4xl shadow-xl shadow-slate-200/40 border border-slate-50 hover:shadow-2xl hover:shadow-slate-300/40 transition-all group overflow-hidden relative ${card.filter || card.action ? 'cursor-pointer animate-in' : ''}`}
                     >
                         <div className={`absolute top-0 right-0 w-24 h-24 ${card.bg} rounded-full blur-3xl -translate-y-1/2 translate-x-1/2 opacity-0 group-hover:opacity-100 transition-opacity`} />
                         <div className="flex flex-col gap-4 relative z-10">

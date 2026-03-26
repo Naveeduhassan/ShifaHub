@@ -26,6 +26,8 @@ const AdminSubscriptions = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
 
+    const [page, setPage] = useState(1);
+
     const { data: stats, isLoading: statsLoading } = useQuery({
         queryKey: ['admin-subscription-stats'],
         queryFn: async () => {
@@ -34,20 +36,19 @@ const AdminSubscriptions = () => {
         }
     });
 
-    const { data: stores, isLoading: storesLoading } = useQuery({
-        queryKey: ['admin-stores-list'],
+    const { data, isLoading: storesLoading } = useQuery({
+        queryKey: ['admin-stores-list', page, searchTerm, statusFilter],
         queryFn: async () => {
-            const res = await api.get('/super-admin/stores');
+            const res = await api.get(`/super-admin/stores?page=${page}&limit=10&search=${searchTerm}&status=${statusFilter === 'all' ? '' : statusFilter}`);
             return res.data;
         }
     });
 
-    const filteredStores = stores?.filter(store => {
-        const matchesSearch = store.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-            store.ownerId?.email?.toLowerCase().includes(searchTerm.toLowerCase());
-        const matchesStatus = statusFilter === 'all' || store.subscriptionStatus === statusFilter;
-        return matchesSearch && matchesStatus;
-    });
+    const stores = data?.stores || [];
+    const totalPages = data?.totalPages || 1;
+
+    // Server-side filtering is now handled by the API call, but we keep this as a safety fallback
+    const filteredStores = stores;
 
     const statCards = [
         {
@@ -142,13 +143,19 @@ const AdminSubscriptions = () => {
                                 type="text"
                                 placeholder="Search pharmacy..."
                                 value={searchTerm}
-                                onChange={(e) => setSearchTerm(e.target.value)}
+                                onChange={(e) => {
+                                    setSearchTerm(e.target.value);
+                                    setPage(1);
+                                }}
                                 className="pl-12 pr-6 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:bg-white focus:border-shifa-blue/30 outline-none transition-all font-bold text-sm min-w-[300px]"
                             />
                         </div>
                         <select
                             value={statusFilter}
-                            onChange={(e) => setStatusFilter(e.target.value)}
+                            onChange={(e) => {
+                                setStatusFilter(e.target.value);
+                                setPage(1);
+                            }}
                             className="px-6 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none font-black text-xs uppercase tracking-widest cursor-pointer"
                         >
                             <option value="all">All Status</option>
@@ -191,12 +198,12 @@ const AdminSubscriptions = () => {
                                     </td>
                                     <td className="px-8 py-6">
                                         <span className={`inline-flex items-center gap-2 px-4 py-1.5 rounded-full text-[10px] font-black uppercase tracking-widest ${store.subscriptionStatus === 'active' ? 'bg-emerald-50 text-emerald-600' :
-                                                store.subscriptionStatus === 'expired' ? 'bg-rose-50 text-rose-600' :
-                                                    'bg-amber-50 text-amber-600'
+                                            store.subscriptionStatus === 'expired' ? 'bg-rose-50 text-rose-600' :
+                                                'bg-amber-50 text-amber-600'
                                             }`}>
                                             <div className={`w-1.5 h-1.5 rounded-full ${store.subscriptionStatus === 'active' ? 'bg-emerald-500' :
-                                                    store.subscriptionStatus === 'expired' ? 'bg-rose-500' :
-                                                        'bg-amber-500'
+                                                store.subscriptionStatus === 'expired' ? 'bg-rose-500' :
+                                                    'bg-amber-500'
                                                 }`} />
                                             {store.subscriptionStatus}
                                         </span>
@@ -219,6 +226,29 @@ const AdminSubscriptions = () => {
                     </table>
                 </div>
             </div>
+
+            {/* Pagination UI */}
+            {totalPages > 1 && (
+                <div className="flex justify-center items-center gap-4 mt-8 pb-10">
+                    <button
+                        onClick={() => setPage(p => Math.max(1, p - 1))}
+                        disabled={page === 1}
+                        className="px-6 py-3 bg-white border border-slate-200 rounded-2xl font-black text-xs disabled:opacity-50 hover:bg-slate-50 transition-all"
+                    >
+                        Previous
+                    </button>
+                    <span className="font-black text-slate-400 text-xs uppercase tracking-widest">
+                        Page {page} of {totalPages}
+                    </span>
+                    <button
+                        onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                        disabled={page === totalPages}
+                        className="px-6 py-3 bg-white border border-slate-200 rounded-2xl font-black text-xs disabled:opacity-50 hover:bg-slate-50 transition-all"
+                    >
+                        Next
+                    </button>
+                </div>
+            )}
         </div>
     );
 };

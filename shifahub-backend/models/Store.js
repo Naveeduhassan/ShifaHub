@@ -137,6 +137,13 @@ const StoreSchema = new mongoose.Schema({
     hasManagedBackups: { type: Boolean, default: false }, // Automated cloud backups
     hasHosting: { type: Boolean, default: false } // Domain/SSL management
   },
+  backupSettings: {
+    frequency: { type: String, enum: ['daily', '3-day', 'weekly'], default: 'weekly' },
+    lastBackupDate: { type: Date },
+    lastBackupStatus: { type: String, enum: ['success', 'failed'], default: 'success' },
+    notifyOnSuccess: { type: Boolean, default: false },
+    notifyOnFailure: { type: Boolean, default: true },
+  },
 });
 
 export default mongoose.model('Store', StoreSchema);

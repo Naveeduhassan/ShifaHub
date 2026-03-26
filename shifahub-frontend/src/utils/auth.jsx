@@ -35,7 +35,29 @@ export const getAuthData = () => {
 
 export const isAuthenticated = () => !!getAuthData();
 
-export const logout = () => {
-  localStorage.removeItem('token');
-  window.location.href = '/auth/login';
+export const setToken = (token) => {
+  if (token) localStorage.setItem('token', token);
+  else localStorage.removeItem('token');
 };
+
+export const logout = async () => {
+  try {
+    // Attempt to notify backend (optional, if server is down we still proceed)
+    const token = getToken();
+    if (token) {
+      await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:5000/api'}/auth/logout`, {
+        method: 'POST',
+        headers: {
+          'x-auth-token': token,
+          'Content-Type': 'application/json'
+        },
+      });
+    }
+  } catch (err) {
+    console.warn('Backend logout failed:', err.message);
+  } finally {
+    localStorage.removeItem('token');
+    window.location.href = '/auth/login';
+  }
+};
+

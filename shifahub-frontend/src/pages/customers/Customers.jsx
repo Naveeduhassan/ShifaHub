@@ -298,45 +298,6 @@ const Customers = () => {
                 </div>
             </div>
 
-            {/* Stats */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4">
-                    <div className="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600">
-                        <User className="w-6 h-6" />
-                    </div>
-                    <div>
-                        <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest leading-none mb-1">Total Patients</p>
-                        <p className="text-xl font-black text-slate-900">{customers.length}</p>
-                    </div>
-                </div>
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4">
-                    <div className="w-12 h-12 bg-rose-50 rounded-xl flex items-center justify-center text-rose-600">
-                        <AlertCircle className="w-6 h-6" />
-                    </div>
-                    <div>
-                        <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest leading-none mb-1">Outstanding</p>
-                        <p className="text-xl font-black text-slate-900">PKR {customers.reduce((acc, c) => acc + (c.outstandingBalance || 0), 0).toLocaleString()}</p>
-                    </div>
-                </div>
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4">
-                    <div className="w-12 h-12 bg-emerald-50 rounded-xl flex items-center justify-center text-emerald-600">
-                        <TrendingUp className="w-6 h-6" />
-                    </div>
-                    <div>
-                        <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest leading-none mb-1">Lifetime Value</p>
-                        <p className="text-xl font-black text-slate-900">PKR {customers.reduce((acc, c) => acc + (c.totalPurchases || 0), 0).toLocaleString()}</p>
-                    </div>
-                </div>
-                <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm flex items-center gap-4">
-                    <div className="w-12 h-12 bg-amber-50 rounded-xl flex items-center justify-center text-amber-600">
-                        <History className="w-6 h-6" />
-                    </div>
-                    <div>
-                        <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest leading-none mb-1">Frequent Visits</p>
-                        <p className="text-xl font-black text-slate-900">{isRtl ? 'فعال' : 'Active Registry'}</p>
-                    </div>
-                </div>
-            </div>
 
             {/* Search */}
             <div className="bg-white p-4 rounded-3xl border border-slate-100 shadow-sm">

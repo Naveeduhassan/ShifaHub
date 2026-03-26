@@ -11,8 +11,14 @@ export const protect = async (req, res, next) => {
 
   try {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = decoded;
-    req.userId = decoded.id;
+    // ✅ OWASP: Check if user exists and is active
+    const user = await User.findById(decoded.id);
+    if (!user || !user.isActive) {
+      return res.status(401).json({ msg: 'Account not found or deactivated' });
+    }
+
+    req.user = user;
+    req.userId = user._id;
 
     // Super Admin: no store restrictions
     if (decoded.role === 'superAdmin') return next();
@@ -21,16 +27,7 @@ export const protect = async (req, res, next) => {
     if (decoded.storeId) {
       const store = await Store.findById(decoded.storeId);
       if (!store) return res.status(403).json({ msg: 'Store not found' });
-
-      // ONLY block if status is 'blocked'
-      if (store.subscriptionStatus === 'blocked') {
-        return res.status(403).json({
-          msg: 'Your subscription has expired. Please contact support.',
-          isBlocked: true,
-          subscriptionStatus: store.subscriptionStatus
-        });
-      }
-      // Allow access for 'active', 'grace_period', 'trial'
+      // Allow access - tenant middleware will handle specific blocking and bypasses
     } else {
       // Users without a store have a 1-Month free trial assigned at registration
       const user = await User.findById(decoded.id);

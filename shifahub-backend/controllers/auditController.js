@@ -9,7 +9,7 @@ export const getAuditLogs = async (req, res) => {
         if (action) query.action = action;
 
         const logs = await AuditLog.find(query)
-            .sort({ timestamp: -1 })
+            .sort({ createdAt: -1 })
             .limit(parseInt(limit))
             .populate('staffId', 'name employeeId role');
 

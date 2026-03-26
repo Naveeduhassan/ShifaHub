@@ -685,81 +685,93 @@ export const generateCustomerStatement = async (req, res) => {
         res.setHeader('Content-Disposition', `inline; filename=Statement-${customer.name}-${Date.now()}.pdf`);
         doc.pipe(res);
 
-        // Header
-        doc.fontSize(20).text(store?.name || 'Pharmacy Store', { align: 'center' });
-        doc.fontSize(10).text(store?.address || '', { align: 'center' });
-        doc.moveDown();
-        doc.fontSize(16).text('ACCOUNT STATEMENT', { align: 'center', underline: true });
-        doc.moveDown();
+        // Header (Modern Minimalist)
+        doc.fillColor('#000000').font('Helvetica-Bold').fontSize(24).text('SHIFAHUB', 40, 50);
+        doc.fontSize(10).font('Helvetica-Bold').text('ACCOUNT STATEMENT', 40, 80);
+        
+        doc.font('Helvetica').fillColor('#4a5568').fontSize(9);
+        doc.text(store?.name?.toUpperCase() || '', 40, 95);
+        doc.text(store?.address || '', 40, 107, { width: 300 });
 
-        // Customer Info
-        doc.fontSize(10).text(`Customer: ${customer.name}`);
-        doc.text(`Phone: ${customer.phone}`);
-        doc.text(`Statement Period: ${start.toLocaleDateString()} to ${end.toLocaleDateString()}`);
-        doc.moveDown();
+        // Meta Info (Right Side)
+        const metaX = 400;
+        doc.fillColor('#000000').font('Helvetica-Bold').text('CUSTOMER DETAILS', metaX, 50);
+        doc.font('Helvetica').fillColor('#4a5568');
+        doc.text(customer.name.toUpperCase(), metaX, 65);
+        doc.text(`PHONE: ${customer.phone}`, metaX, 77);
+        doc.text(`PERIOD: ${start.toLocaleDateString('en-GB')} - ${end.toLocaleDateString('en-GB')}`, metaX, 89);
+
+        // Header Line
+        doc.moveTo(40, 130).lineTo(555, 130).lineWidth(0.5).stroke('#000000');
 
         // Table Header
-        const tableTop = doc.y;
-        const dateX = 50;
-        const descX = 150;
-        const debitX = 350;
-        const creditX = 430;
-        const balX = 500;
+        let y = 150;
+        const dateX = 40;
+        const descX = 120;
+        const debitX = 320;
+        const creditX = 410;
+        const balX = 490;
 
-        doc.font('Helvetica-Bold');
-        doc.text('Date', dateX, tableTop);
-        doc.text('Description', descX, tableTop);
-        doc.text('Debit (Sale)', debitX, tableTop, { width: 50, align: 'right' });
-        doc.text('Credit (Paid)', creditX, tableTop, { width: 50, align: 'right' });
-        doc.text('Balance', balX, tableTop, { width: 50, align: 'right' });
+        doc.rect(40, y, 515, 20).fill('#f8fafc');
+        doc.fillColor('#000000').font('Helvetica-Bold').fontSize(8);
+        doc.text('DATE', dateX + 10, y + 6);
+        doc.text('DESCRIPTION / REFERENCE', descX, y + 6);
+        doc.text('DEBIT', debitX, y + 6, { width: 70, align: 'right' });
+        doc.text('CREDIT', creditX, y + 6, { width: 70, align: 'right' });
+        doc.text('BALANCE', balX, y + 6, { width: 65, align: 'right' });
+        
+        doc.moveTo(40, y + 20).lineTo(555, y + 20).lineWidth(0.5).stroke('#000000');
+        y += 28;
 
-        doc.moveTo(40, tableTop + 15).lineTo(550, tableTop + 15).stroke();
-        doc.font('Helvetica');
-
-        let y = tableTop + 25;
         let currentBalance = openingBalance;
 
         // Opening Balance Row
-        doc.text(start.toLocaleDateString(), dateX, y);
-        doc.text('Opening Balance', descX, y);
-        doc.text(openingBalance.toFixed(2), balX, y, { width: 50, align: 'right' });
-        y += 20;
+        doc.fillColor('#4a5568').font('Helvetica').fontSize(9);
+        doc.text(start.toLocaleDateString('en-GB'), dateX + 10, y);
+        doc.text('OPENING BALANCE', descX, y);
+        doc.font('Helvetica-Bold').fillColor('#000000').text(openingBalance.toLocaleString(undefined, { minimumFractionDigits: 2 }), balX, y, { width: 65, align: 'right' });
+        
+        doc.moveTo(40, y + 15).lineTo(555, y + 15).lineWidth(0.1).stroke('#e2e8f0');
+        y += 25;
 
         // Entries
         ledgerEntries.forEach(entry => {
-            const dateStr = new Date(entry.date).toLocaleDateString();
-            const desc = entry.description || entry.type;
-            const debit = entry.balance > 0 ? entry.balance : 0; // Sale increases balance
-            const credit = entry.balance < 0 ? Math.abs(entry.balance) : 0; // Payment decreases balance
-
-            // Logic check: balance in ledger is 'signed change'
-            // Running balance is stored but let's calculate to be safe or use stored?
-            // Let's calculate from opening for consistency with the view
-            currentBalance += entry.balance;
-
-            if (y > 700) {
+            if (y > 750) {
                 doc.addPage();
                 y = 50;
             }
 
-            doc.text(dateStr, dateX, y);
-            doc.text(desc.substring(0, 35), descX, y);
-            if (debit > 0) doc.text(debit.toFixed(2), debitX, y, { width: 50, align: 'right' });
-            if (credit > 0) doc.text(credit.toFixed(2), creditX, y, { width: 50, align: 'right' });
-            doc.text(currentBalance.toFixed(2), balX, y, { width: 50, align: 'right' });
+            const dateStr = new Date(entry.date).toLocaleDateString('en-GB');
+            const desc = (entry.description || entry.type).toUpperCase();
+            const debit = entry.balance > 0 ? entry.balance : 0;
+            const credit = entry.balance < 0 ? Math.abs(entry.balance) : 0;
+            currentBalance += entry.balance;
 
-            y += 20;
+            doc.font('Helvetica').fillColor('#4a5568').fontSize(9);
+            doc.text(dateStr, dateX + 10, y);
+            doc.text(desc.substring(0, 40), descX, y);
+            
+            if (debit > 0) doc.text(debit.toLocaleString(undefined, { minimumFractionDigits: 2 }), debitX, y, { width: 70, align: 'right' });
+            if (credit > 0) doc.text(credit.toLocaleString(undefined, { minimumFractionDigits: 2 }), creditX, y, { width: 70, align: 'right' });
+            
+            doc.font('Helvetica-Bold').fillColor('#000000').text(currentBalance.toLocaleString(undefined, { minimumFractionDigits: 2 }), balX, y, { width: 65, align: 'right' });
+
+            doc.moveTo(40, y + 15).lineTo(555, y + 15).lineWidth(0.1).stroke('#e2e8f0');
+            y += 25;
         });
 
-        doc.moveTo(40, y).lineTo(550, y).stroke();
+        // Summary Box
         y += 10;
-
-        doc.font('Helvetica-Bold');
-        doc.text('Closing Balance:', 350, y);
-        doc.text(currentBalance.toFixed(2), balX, y, { width: 50, align: 'right' });
+        if (y > 700) { doc.addPage(); y = 50; }
+        
+        doc.rect(320, y, 235, 40).lineWidth(0.2).stroke('#000000');
+        doc.fillColor('#000000').font('Helvetica-Bold').fontSize(10);
+        doc.text('TOTAL OUTSTANDING BALANCE', 335, y + 15);
+        doc.fontSize(12).text(`PKR ${currentBalance.toLocaleString(undefined, { minimumFractionDigits: 2 })}`, 440, y + 15, { width: 100, align: 'right' });
 
         // Footer
-        doc.fontSize(8).text('Generated by ShifaHub', 40, 780, { align: 'center', color: 'grey' });
+        doc.fillColor('#94a3b8').font('Helvetica').fontSize(7).text('SHIFAHUB DIGITAL LEDGER SYSTEM | VERIFIED DOCUMENT', 40, 782, { align: 'center', width: 515 });
+        doc.fillColor('#cbd5e1').fontSize(6).text('SOFTWARE BY : NH TECHLABS', 40, 790, { align: 'center', width: 515 });
 
         doc.end();
 

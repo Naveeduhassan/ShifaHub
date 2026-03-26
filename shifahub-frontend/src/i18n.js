@@ -30,10 +30,20 @@ const resources = {
       featureRequest: 'Feature Request',
       marketplace: 'Marketplace & Add-ons',
       marketplaceManager: 'Add-on Manager',
+      security: 'Security Center',
+      securityOverview: 'Security Overview',
+      anomalies: 'Threat Anomalies',
+      ipBlacklist: 'IP Blacklist',
+      riskScore: 'Risk Score',
+      blockedIps: 'Blocked IPs',
+      threatsDetected: 'Threats Detected',
+      failedLogins: 'Failed Logins (24h)',
+
 
       // Nav/Sidebar
       dashboard: 'Dashboard',
       medicines: 'Medicines',
+      smartReceive: 'Smart Receive',
       sales: 'Sales',
       suppliers: 'Suppliers',
       customers: 'Customers',
@@ -259,10 +269,20 @@ const resources = {
       featureRequest: 'فیچر کی درخواست',
       marketplace: 'مارکیٹ پلیس اور فیچرز',
       marketplaceManager: 'ایڈ آن مینیجر',
+      security: 'سیکورٹی سینٹر',
+      securityOverview: 'سیکورٹی اوور ویو',
+      anomalies: 'سیکورٹی خطرات',
+      ipBlacklist: 'بلاک شدہ آئی پی',
+      riskScore: 'رسک اسکور',
+      blockedIps: 'بلاک شدہ آئی پی',
+      threatsDetected: 'پکڑے گئے خطرات',
+      failedLogins: 'ناکام لاگ ان (24گھنٹے)',
+
 
       // Nav/Sidebar
       dashboard: 'ڈیش بورڈ',
       medicines: 'ادویات',
+      smartReceive: 'سمارٹ وصولی',
       sales: 'فروخت',
       suppliers: 'سپلائرز',
       customers: 'کسٹمرز',

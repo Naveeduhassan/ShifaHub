@@ -14,13 +14,19 @@ const FeatureFlagManager = () => {
     const [searchTerm, setSearchTerm] = useState('');
     const [selectedStore, setSelectedStore] = useState(null);
 
-    const { data: stores, isLoading: loadingStores } = useQuery({
-        queryKey: ['admin-stores-short'],
+    const [page, setPage] = useState(1);
+    const { data, isLoading: loadingStores } = useQuery({
+        queryKey: ['admin-stores-short', page, searchTerm],
         queryFn: async () => {
-            const res = await api.get('/super-admin/stores');
+            const res = await api.get(`/super-admin/stores?page=${page}&limit=10&search=${searchTerm}`);
             return res.data;
         }
     });
+
+    const stores = data?.stores || [];
+    const totalPages = data?.totalPages || 1;
+
+    const filteredStores = stores;
 
     const featureMutation = useMutation({
         mutationFn: ({ storeId, features }) =>
@@ -41,11 +47,6 @@ const FeatureFlagManager = () => {
         { key: 'unlimited_users', label: 'Unlimited Staff', icon: Plus },
         { key: 'returns_management', label: 'Sales Returns (Pro)', icon: Zap },
     ];
-
-    const filteredStores = stores?.filter(s =>
-        s.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        s.ownerId?.name?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
 
     if (loadingStores) return <div className="p-10 text-center font-bold animate-pulse text-slate-400 uppercase tracking-widest">Opening Registry...</div>;
 
@@ -71,7 +72,10 @@ const FeatureFlagManager = () => {
                                 className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-100 rounded-xl text-sm font-bold text-slate-700 focus:bg-white transition-all outline-none"
                                 placeholder="Search pharmacies..."
                                 value={searchTerm}
-                                onChange={e => setSearchTerm(e.target.value)}
+                                onChange={e => {
+                                    setSearchTerm(e.target.value);
+                                    setPage(1);
+                                }}
                             />
                         </div>
                         <div className="space-y-2 max-h-[600px] overflow-auto pr-2">
@@ -96,6 +100,29 @@ const FeatureFlagManager = () => {
                                 </button>
                             ))}
                         </div>
+
+                        {/* Pagination for Store List */}
+                        {totalPages > 1 && (
+                            <div className="flex items-center justify-between mt-6 pt-4 border-t border-slate-50">
+                                <button
+                                    onClick={() => setPage(p => Math.max(1, p - 1))}
+                                    disabled={page === 1}
+                                    className="p-2 bg-slate-50 rounded-xl disabled:opacity-30 transition-all hover:bg-slate-100"
+                                >
+                                    <AlertCircle className="w-4 h-4 rotate-180" />
+                                </button>
+                                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                                    {page} / {totalPages}
+                                </span>
+                                <button
+                                    onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                                    disabled={page === totalPages}
+                                    className="p-2 bg-slate-50 rounded-xl disabled:opacity-30 transition-all hover:bg-slate-100"
+                                >
+                                    <Plus className="w-4 h-4" />
+                                </button>
+                            </div>
+                        )}
                     </div>
                 </div>
 

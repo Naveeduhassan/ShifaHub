@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import {
     HelpCircle,
     Store,
@@ -15,220 +16,272 @@ import {
     Bell,
     Lock,
     Search,
-    BookOpen
+    BookOpen,
+    ChevronDown,
+    Activity,
+    LifeBuoy,
+    ExternalLink,
+    Mail
 } from 'lucide-react';
+import api from '../../utils/axios';
+import toast from 'react-hot-toast';
 
 const HelpCenter = () => {
     const { t, i18n } = useTranslation();
     const isRtl = i18n.language === 'ur';
-    const [activeTab, setActiveTab] = useState('owner'); // 'admin' or 'owner'
+    const [activeTab, setActiveTab] = useState('owner');
+    const [searchQuery, setSearchQuery] = useState('');
+    const [openFaq, setOpenFaq] = useState(null);
 
-    // Roman Urdu Helper Component
-    const RomanUrduTip = ({ text }) => (
-        <div className="mt-2 p-3 bg-shifa-blue/5 border border-shifa-blue/10 rounded-xl flex items-start gap-3">
-            <div className="p-1 bg-shifa-blue/10 rounded-full shrink-0">
-                <HelpCircle className="w-3 h-3 text-shifa-blue" />
-            </div>
-            <p className="text-sm font-medium text-shifa-blue/80 italic">"{text}"</p>
-        </div>
+    const { data: articles, isLoading: articlesLoading } = useQuery({
+        queryKey: ['help-articles', activeTab],
+        queryFn: async () => {
+            const res = await api.get('/help/articles', { params: { audience: activeTab } });
+            return res.data;
+        }
+    });
+
+    const { data: faqs, isLoading: faqsLoading } = useQuery({
+        queryKey: ['faqs'],
+        queryFn: async () => {
+            const res = await api.get('/help/faqs');
+            return res.data;
+        }
+    });
+
+    const filteredFaqs = faqs?.filter(f =>
+        f.question[isRtl ? 'ur' : 'en'].toLowerCase().includes(searchQuery.toLowerCase()) ||
+        f.answer[isRtl ? 'ur' : 'en'].toLowerCase().includes(searchQuery.toLowerCase())
     );
 
-    const GuideSection = ({ icon: Icon, title, points, difficultWord, urduExample }) => (
-        <div className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm hover:shadow-md transition-all">
-            <div className="flex items-center gap-3 mb-4">
-                <div className="w-10 h-10 bg-slate-50 rounded-xl flex items-center justify-center">
-                    <Icon className="w-5 h-5 text-slate-600" />
+    const authContent = localStorage.getItem('token') ? JSON.parse(atob(localStorage.getItem('token').split('.')[1])) : null;
+    const isSuperAdmin = authContent?.role === 'superAdmin';
+
+    const GuideSection = ({ icon: Icon, title, content, difficultWord, urduExample, isHighlight }) => (
+        <div className="bg-white p-6 rounded-[2.5rem] border border-slate-100 shadow-sm hover:shadow-md transition-all group relative overflow-hidden flex flex-col h-full">
+            {isHighlight && (
+                <div className="absolute top-0 right-0 p-1">
+                    <span className="bg-shifa-blue text-white text-[8px] font-black px-2 py-0.5 rounded-bl-xl uppercase tracking-widest">New</span>
                 </div>
-                <h3 className="text-lg font-black text-slate-800">{title}</h3>
+            )}
+            <div className="flex items-center gap-4 mb-4">
+                <div className="w-12 h-12 bg-slate-50 group-hover:bg-blue-50 rounded-2xl flex items-center justify-center transition-colors">
+                    <Icon className="w-6 h-6 text-slate-400 group-hover:text-shifa-blue transition-colors" />
+                </div>
+                <h4 className="text-xl font-black text-slate-800 tracking-tight">{title}</h4>
             </div>
 
-            <ul className="space-y-2 mb-4">
-                {points.map((point, idx) => (
-                    <li key={idx} className="flex items-start gap-2 text-sm text-slate-600 font-medium">
-                        <span className="w-1.5 h-1.5 bg-slate-300 rounded-full mt-1.5 shrink-0" />
-                        {point}
-                    </li>
-                ))}
-            </ul>
+            <p className="text-sm text-slate-600 font-medium leading-relaxed mb-4 whitespace-pre-line flex-grow">
+                {content}
+            </p>
 
             {difficultWord && (
-                <div className="mb-3">
-                    <span className="text-xs font-black text-slate-400 uppercase tracking-wider">Meaning:</span>
-                    <p className="text-sm font-bold text-slate-700">{difficultWord}</p>
+                <div className="mt-4 pt-4 border-t border-slate-50 flex items-center gap-2 mb-3">
+                    <span className="text-[9px] font-black text-shifa-blue bg-blue-50 px-2 py-0.5 rounded-full uppercase tracking-widest">Meaning</span>
+                    <p className="text-[11px] font-bold text-slate-500 italic">{difficultWord}</p>
                 </div>
             )}
 
-            {urduExample && <RomanUrduTip text={urduExample} />}
+            {urduExample && isRtl && (
+                <div className="bg-slate-50 p-3 rounded-xl mt-auto">
+                    <p className="text-[11px] font-bold text-slate-400 italic">" {urduExample} "</p>
+                </div>
+            )}
         </div>
     );
 
-    const adminSections = [
-        {
-            icon: BarChart3,
-            title: "1. Login & Dashboard",
-            points: ["Total stores count", "Active / inactive subscriptions", "Monthly revenue overview", "System alerts (expiry, limits)"],
-            urduExample: "Jaise school ka principal dashboard dekhta hai ke kitne teachers aur students active hain."
-        },
-        {
-            icon: Store,
-            title: "2. Store Management",
-            points: ["Create / approve new stores", "Suspend or delete stores", "Assign store owners"],
-            urduExample: "Agar koi store rules follow na kare to temporarily band kiya ja sakta hai."
-        },
-        {
-            icon: CreditCard,
-            title: "3. Subscription Plans",
-            points: ["Create plans (Basic / Pro / Enterprise)", "Set pricing (e.g. 1800 – 12000 PKR)", "Set feature limits (products, staff)"],
-            difficultWord: "Subscription = Monthly Fee (Mahana fees)",
-            urduExample: "Mobile package jaisa – jitna zyada package, utni zyada facilities."
-        },
-        {
-            icon: DollarSign,
-            title: "4. Payment & Billing",
-            points: ["View all payments", "Track failed payments", "Generate system invoices", "Add NTN on invoice"],
-            urduExample: "Dukaan ka monthly hisaab kitab."
-        },
-        {
-            icon: Users,
-            title: "5. User & Role Control",
-            points: ["Super Admin (Full Power)", "Store Owner (Limited)", "Staff (Restricted)"],
-            urduExample: "Admin decide karta hai ke kon kya dekh sakta hai."
-        },
-        {
-            icon: Settings,
-            title: "6. Global UI Settings",
-            points: ["Allow Sidebar vs Navbar toggle", "Permit theme color changes", "Enable logo uploads"],
-            urduExample: "Apuri app ki shakal o surat control karna."
-        }
-    ];
-
-    const ownerSections = [
-        {
-            icon: BarChart3,
-            title: "1. Owner Dashboard",
-            points: ["Today's sales summary", "Low stock alerts", "Subscription validity status"],
-            urduExample: "Jaise apni dukaan ka counter."
-        },
-        {
-            icon: Store,
-            title: "2. Store Profile",
-            points: ["Update store name", "Set address & phone", "Add NTN (Optional)", "Upload Receipt Logo"],
-            urduExample: "Apni dukaan ki pehchaan."
-        },
-        {
-            icon: Database,
-            title: "3. Products / Inventory",
-            points: ["Add new medicines", "Update prices", "Manage Stock In / Stock Out"],
-            difficultWord: "Inventory = Maal ka record",
-            urduExample: "Kitna maal aaya aur kitna bik gaya."
-        },
-        {
-            icon: CreditCard,
-            title: "4. Sales & POS",
-            points: ["Barcode scanning support", "Quick billing process", "Thermal receipt printing"],
-            urduExample: "Gahak ko jaldi farigh karna."
-        },
-        {
-            icon: Users,
-            title: "5. Staff Management",
-            points: ["Add new cashiers", "Limit their access", "Remove staff"],
-            urduExample: "Staff kabhi bhi settings ya billing edit nahi kar sakta."
-        },
-        {
-            icon: Users,
-            title: "6. Customer Management",
-            points: ["Maintain customer list", "View purchase history", "Track due payments (Udhaar)"],
-            urduExample: "Pakke grahakon ka khata."
-        },
-        {
-            icon: FileText,
-            title: "7. Reports",
-            points: ["Daily sales report", "Monthly profit calculation", "Best selling products"],
-            urduExample: "Karobaar ka munafa nuksaan."
-        },
-        {
-            icon: Settings,
-            title: "8. Owner Settings",
-            points: ["Toggle Sidebar / Navbar layout", "Change theme colors", "Customize invoice footer"],
-            urduExample: "Apni marzi ki setting."
-        }
-    ];
-
-    const auth = JSON.parse(atob(localStorage.getItem('token')?.split('.')[1] || ''));
-    const isSuperAdmin = auth?.role === 'superAdmin';
-
     return (
-        <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            className={`max-w-7xl mx-auto space-y-8 ${isRtl ? 'font-urdu' : ''}`}
-            dir={isRtl ? 'rtl' : 'ltr'}
-        >
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div>
-                    <h1 className="text-4xl font-black text-slate-900 tracking-tight flex items-center gap-3">
-                        <BookOpen className="text-shifa-blue w-10 h-10" />
-                        {t('helpCenter') || "Help Center"}
-                    </h1>
-                    <p className="text-slate-500 font-medium mt-1 ml-1">
-                        Step-by-step guide to using ShifaHub efficiently.
-                    </p>
+        <div className={`space-y-10 pb-20 ${isRtl ? 'font-urdu' : ''}`}>
+            {/* Search Header */}
+            <div className="relative h-[300px] bg-slate-900 rounded-[3rem] flex flex-col items-center justify-center p-8 overflow-hidden shadow-2xl shadow-slate-900/20">
+                <div className="absolute inset-0 overflow-hidden pointer-events-none opacity-20">
+                    <div className="absolute -top-24 -left-24 w-96 h-96 bg-shifa-blue rounded-full blur-[120px]" />
+                    <div className="absolute -bottom-24 -right-24 w-96 h-96 bg-indigo-500 rounded-full blur-[120px]" />
                 </div>
 
-                <div className="flex p-1 bg-slate-100 rounded-2xl">
-                    <button
-                        onClick={() => setActiveTab('owner')}
-                        className={`px-6 py-3 rounded-xl font-black text-sm transition-all ${activeTab === 'owner' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
+                <div className="relative z-10 text-center space-y-6 w-full max-w-2xl">
+                    <motion.h1
+                        initial={{ y: 20, opacity: 0 }}
+                        animate={{ y: 0, opacity: 1 }}
+                        className="text-4xl md:text-5xl font-black text-white tracking-tight"
                     >
-                        Store Owner Guide
-                    </button>
+                        {isRtl ? 'ہم آپ کی کیا مدد کر سکتے ہیں؟' : 'How can we help today?'}
+                    </motion.h1>
 
-                    {isSuperAdmin && (
-                        <button
-                            onClick={() => setActiveTab('admin')}
-                            className={`px-6 py-3 rounded-xl font-black text-sm transition-all ${activeTab === 'admin' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
-                        >
-                            Super Admin Guide
-                        </button>
-                    )}
+                    <div className="relative group">
+                        <Search className="absolute left-6 top-1/2 -translate-y-1/2 w-6 h-6 text-slate-400 group-focus-within:text-shifa-blue transition-colors" />
+                        <input
+                            type="text"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            placeholder={isRtl ? 'سوالات تلاش کریں...' : 'Search for questions, guides, or features...'}
+                            className="w-full bg-white/10 backdrop-blur-md border border-white/20 rounded-[2.5rem] py-6 pl-16 pr-8 text-white text-lg font-bold placeholder:text-slate-500 focus:bg-white focus:text-slate-900 transition-all outline-none shadow-2xl"
+                        />
+                    </div>
                 </div>
             </div>
 
-            {/* Content Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {(activeTab === 'owner' ? ownerSections : adminSections).map((section, idx) => (
-                    <GuideSection key={idx} {...section} />
+            {/* Quick Stats / Navigation */}
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                {[
+                    { label: 'Feature Portal', icon: Activity, color: 'text-shifa-green', bg: 'bg-green-50' },
+                    { label: 'Video Guides', icon: LifeBuoy, color: 'text-amber-500', bg: 'bg-amber-50' },
+                    { label: 'Live Support', icon: Bell, color: 'text-rose-500', bg: 'bg-rose-50' },
+                    { label: 'Documentation', icon: FileText, color: 'text-shifa-blue', bg: 'bg-blue-50' },
+                ].map((item, idx) => (
+                    <button key={idx} className="bg-white p-4 rounded-3xl border border-slate-100 flex items-center gap-4 hover:shadow-md transition-all">
+                        <div className={`w-10 h-10 ${item.bg} ${item.color} rounded-xl flex items-center justify-center shrink-0`}>
+                            <item.icon className="w-5 h-5" />
+                        </div>
+                        <span className="font-black text-slate-800 text-sm whitespace-nowrap">{item.label}</span>
+                    </button>
                 ))}
             </div>
 
-            {/* Security Note */}
-            <div className="bg-slate-900 text-white p-8 rounded-[3rem] mt-12 relative overflow-hidden">
-                <div className="absolute top-0 right-0 w-64 h-64 bg-white/5 rounded-full blur-3xl -mr-32 -mt-32" />
+            {/* Content Tabs */}
+            <div className="space-y-12">
+                <div className="flex border-b border-slate-100">
+                    <button
+                        onClick={() => setActiveTab('owner')}
+                        className={`px-8 py-6 text-lg font-black relative transition-all ${activeTab === 'owner' ? 'text-shifa-blue' : 'text-slate-400 hover:text-slate-600'}`}
+                    >
+                        {isRtl ? 'سٹور مالکان' : 'For Store Owners'}
+                        {activeTab === 'owner' && <motion.div layoutId="tab" className="absolute bottom-0 left-0 right-0 h-1 bg-shifa-blue rounded-t-full" />}
+                    </button>
+                    {(isSuperAdmin || activeTab === 'staff') && (
+                        <button
+                            onClick={() => setActiveTab('staff')}
+                            className={`px-8 py-6 text-lg font-black relative transition-all ${activeTab === 'staff' ? 'text-shifa-blue' : 'text-slate-400 hover:text-slate-600'}`}
+                        >
+                            {isRtl ? 'سٹاف گائیڈ' : 'For Pharmacy Staff'}
+                            {activeTab === 'staff' && <motion.div layoutId="tab" className="absolute bottom-0 left-0 right-0 h-1 bg-shifa-blue rounded-t-full" />}
+                        </button>
+                    )}
+                </div>
 
-                <div className="relative z-10">
-                    <h2 className="text-2xl font-black mb-6 flex items-center gap-3">
-                        <Shield className="w-8 h-8 text-emerald-400" />
-                        Important Security Rules
-                    </h2>
+                {/* Articles Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                    {articlesLoading ? (
+                        [1, 2, 3].map(i => <div key={i} className="h-64 bg-slate-50 rounded-[2.5rem] animate-pulse" />)
+                    ) : articles?.length > 0 ? (
+                        articles.map((article) => (
+                            <GuideSection
+                                key={article._id}
+                                icon={HelpCircle}
+                                title={article.title[isRtl ? 'ur' : 'en']}
+                                content={article.content[isRtl ? 'ur' : 'en']}
+                                difficultWord={article.difficultWord}
+                                urduExample={article.urduExample}
+                                isHighlight={article.isHighlight}
+                            />
+                        ))
+                    ) : (
+                        <div className="lg:col-span-3 py-12 text-center text-slate-400 font-bold italic">
+                            No guides found for this section.
+                        </div>
+                    )}
+                </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                        <div className="bg-white/10 p-4 rounded-2xl backdrop-blur-sm border border-white/10">
-                            <p className="text-red-400 font-black text-lg mb-1">Store Owner ❌</p>
-                            <p className="text-slate-300 font-medium text-sm">Cannot access system core or other stores.</p>
+                {/* FAQ Section */}
+                <div className="pt-12">
+                    <div className="bg-slate-50 rounded-[3rem] p-12">
+                        <div className="text-center space-y-4 mb-12">
+                            <h2 className="text-3xl font-black text-slate-900">{isRtl ? 'عام سوالات' : 'Frequently Asked Questions'}</h2>
+                            <p className="text-slate-500 font-medium">Quick answers to common queries about ShifaHub</p>
                         </div>
-                        <div className="bg-white/10 p-4 rounded-2xl backdrop-blur-sm border border-white/10">
-                            <p className="text-orange-400 font-black text-lg mb-1">Staff ❌</p>
-                            <p className="text-slate-300 font-medium text-sm">Cannot access settings, billing, or reports.</p>
-                        </div>
-                        <div className="bg-white/10 p-4 rounded-2xl backdrop-blur-sm border border-white/10">
-                            <p className="text-emerald-400 font-black text-lg mb-1">Super Admin ✔️</p>
-                            <p className="text-slate-300 font-medium text-sm">Controls everything, manages all stores.</p>
+
+                        <div className="max-w-3xl mx-auto space-y-4">
+                            {faqsLoading ? (
+                                <div className="space-y-4">
+                                    {[1, 2, 3].map(i => <div key={i} className="h-20 bg-white rounded-3xl animate-pulse" />)}
+                                </div>
+                            ) : filteredFaqs?.map((faq, idx) => (
+                                <div key={idx} className="bg-white rounded-3xl border border-slate-100 shadow-sm overflow-hidden">
+                                    <button
+                                        onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
+                                        className="w-full px-8 py-6 flex items-center justify-between hover:bg-slate-50 transition-colors text-left"
+                                    >
+                                        <span className="font-black text-slate-800">{faq.question[isRtl ? 'ur' : 'en']}</span>
+                                        <ChevronDown className={`w-5 h-5 text-slate-400 transition-transform ${openFaq === idx ? 'rotate-180' : ''}`} />
+                                    </button>
+                                    <AnimatePresence>
+                                        {openFaq === idx && (
+                                            <motion.div
+                                                initial={{ height: 0 }}
+                                                animate={{ height: 'auto' }}
+                                                exit={{ height: 0 }}
+                                                className="overflow-hidden"
+                                            >
+                                                <div className="px-8 pb-8 text-slate-600 font-medium leading-relaxed border-t border-slate-50 pt-4">
+                                                    {faq.answer[isRtl ? 'ur' : 'en']}
+                                                </div>
+                                            </motion.div>
+                                        )}
+                                    </AnimatePresence>
+                                </div>
+                            ))}
                         </div>
                     </div>
                 </div>
             </div>
-        </motion.div>
+
+            {/* Support CTA */}
+            <div className={`mt-20 max-w-4xl mx-auto bg-slate-900 rounded-[3.5rem] p-16 text-center text-white relative overflow-hidden shadow-2xl shadow-slate-900/20 ${isRtl ? 'font-urdu' : ''}`}>
+                <div className="absolute top-0 right-0 w-96 h-96 bg-shifa-blue/20 rounded-full blur-[120px] -mr-48 -mt-48" />
+                <div className="relative z-10 space-y-8">
+                    <div className="w-20 h-20 bg-white/10 rounded-[2rem] flex items-center justify-center mx-auto backdrop-blur-md">
+                        <Mail className="w-10 h-10 text-shifa-blue" />
+                    </div>
+                    <div className="space-y-4">
+                        <h3 className="text-4xl font-black">{isRtl ? 'مشورہ درکار ہے؟' : 'Still need help?'}</h3>
+                        <p className="text-slate-400 font-medium max-w-xl mx-auto">
+                            {isRtl ? 'ہماری سپورٹ ٹیم آپ کی مدد کے لیے حاضر ہے۔ براہ کرم اپنا پیغام بھیجیں اور ہم جلد رابطہ کریں گے۔' : "Our expert support team is ready to assist you. Send us a message and we'll get back to you shortly."}
+                        </p>
+                    </div>
+
+                    <form
+                        onSubmit={async (e) => {
+                            e.preventDefault();
+                            const formData = new FormData(e.target);
+                            try {
+                                await api.post('/help/support-ticket', {
+                                    subject: formData.get('subject'),
+                                    message: formData.get('message')
+                                });
+                                toast.success(isRtl ? 'آپ کی درخواست موصول ہوگئی ہے' : 'Message sent successfully!');
+                                e.target.reset();
+                            } catch (err) {
+                                toast.error('Failed to send message');
+                            }
+                        }}
+                        className="max-w-xl mx-auto space-y-4 text-left"
+                    >
+                        <div className="grid grid-cols-1 gap-4">
+                            <input
+                                name="subject"
+                                type="text"
+                                placeholder={isRtl ? 'موضوع' : 'Subject'}
+                                required
+                                className="w-full bg-white/5 border border-white/10 rounded-2xl px-6 py-4 text-white placeholder:text-slate-500 focus:outline-none focus:border-shifa-blue transition-all"
+                            />
+                            <textarea
+                                name="message"
+                                placeholder={isRtl ? 'آپ کا پیغام' : 'Your message...'}
+                                required
+                                rows={4}
+                                className="w-full bg-white/5 border border-white/10 rounded-3xl px-6 py-5 text-white placeholder:text-slate-500 focus:outline-none focus:border-shifa-blue transition-all resize-none"
+                            />
+                        </div>
+                        <button
+                            type="submit"
+                            className="w-full bg-white text-slate-900 px-10 py-5 rounded-2xl font-black hover:scale-[1.02] active:scale-95 transition-all shadow-xl shadow-white/5"
+                        >
+                            {isRtl ? 'پیغام بھیجیں' : 'Send Message'}
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
     );
 };
 

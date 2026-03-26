@@ -43,11 +43,22 @@ const Notifications = () => {
         onSuccess: () => queryClient.invalidateQueries(['notifications', 'unread-count', 'notifications'])
     });
 
+    const deleteNotifMutation = useMutation({
+        mutationFn: (id) => api.delete(`/notifications/${id}`),
+        onSuccess: () => queryClient.invalidateQueries(['notifications', 'unread-count', 'notifications'])
+    });
+
+    const clearAllReadMutation = useMutation({
+        mutationFn: () => api.delete('/notifications?type=read'),
+        onSuccess: () => queryClient.invalidateQueries(['notifications', 'unread-count', 'notifications'])
+    });
+
     const getIcon = (type) => {
         switch (type) {
             case 'expiry': return <AlertTriangle className="text-amber-500 w-6 h-6" />;
             case 'low-stock': return <Bell className="text-red-500 w-6 h-6" />;
             case 'subscription_expiring': return <Calendar className="text-shifa-blue w-6 h-6" />;
+            case 'backup_reminder': return <Clock className="text-amber-500 w-6 h-6" />;
             case 'info': return <Info className="text-shifa-green w-6 h-6" />;
             case 'system': return <Info className="text-shifa-blue w-6 h-6" />;
             default: return <Bell className="text-slate-400 w-6 h-6" />;
@@ -74,13 +85,22 @@ const Notifications = () => {
                     </p>
                 </div>
 
-                <div className="flex gap-4">
+                <div className="flex flex-wrap gap-4">
                     <button
                         onClick={() => markAllReadMutation.mutate()}
-                        className="bg-white border border-slate-200 text-slate-600 font-bold px-6 py-3.5 rounded-2xl shadow-sm flex items-center gap-2 hover:bg-slate-50 transition-all"
+                        disabled={!notifications?.some(n => !n.read)}
+                        className="bg-white border border-slate-200 text-slate-600 font-bold px-6 py-3.5 rounded-2xl shadow-sm flex items-center gap-2 hover:bg-slate-50 transition-all disabled:opacity-50"
                     >
                         <Check className="w-5 h-5" />
-                        {isRtl ? 'سب کو پڑھا ہوا نشان زد کریں' : 'Mark all as Read'}
+                        {isRtl ? 'سب کو پڑھا ہوا نشان زد کریں' : 'Mark all Read'}
+                    </button>
+                    <button
+                        onClick={() => clearAllReadMutation.mutate()}
+                        disabled={!notifications?.some(n => n.read)}
+                        className="bg-red-50 text-red-500 font-bold px-6 py-3.5 rounded-2xl flex items-center gap-2 hover:bg-red-100 transition-all disabled:opacity-50"
+                    >
+                        <Trash2 className="w-5 h-5" />
+                        {isRtl ? 'پڑھی ہوئی حذف کریں' : 'Clear Read'}
                     </button>
                 </div>
             </div>
@@ -122,15 +142,24 @@ const Notifications = () => {
                                         <p className="font-medium text-sm leading-relaxed">{notif.message}</p>
                                     </div>
 
-                                    {!notif.read && (
+                                    <div className="flex flex-col gap-2">
+                                        {!notif.read && (
+                                            <button
+                                                onClick={() => markReadMutation.mutate(notif._id)}
+                                                className="p-3 bg-shifa-blue/5 text-shifa-blue rounded-xl opacity-0 group-hover:opacity-100 transition-opacity hover:bg-shifa-blue hover:text-white"
+                                                title="Mark as read"
+                                            >
+                                                <CheckCircle2 className="w-5 h-5" />
+                                            </button>
+                                        )}
                                         <button
-                                            onClick={() => markReadMutation.mutate(notif._id)}
-                                            className="p-3 bg-shifa-blue/5 text-shifa-blue rounded-xl opacity-0 group-hover:opacity-100 transition-opacity hover:bg-shifa-blue hover:text-white"
-                                            title="Mark as read"
+                                            onClick={() => deleteNotifMutation.mutate(notif._id)}
+                                            className="p-3 bg-red-50 text-red-500 rounded-xl opacity-0 group-hover:opacity-100 transition-opacity hover:bg-red-500 hover:text-white"
+                                            title="Delete notification"
                                         >
-                                            <CheckCircle2 className="w-5 h-5" />
+                                            <Trash2 className="w-5 h-5" />
                                         </button>
-                                    )}
+                                    </div>
                                 </div>
                             </motion.div>
                         ))}

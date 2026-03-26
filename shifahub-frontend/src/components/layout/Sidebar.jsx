@@ -1,7 +1,9 @@
 // src/components/layout/Sidebar.jsx
 import React, { useEffect, useState } from 'react';
 import { NavLink } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { motion, AnimatePresence } from 'framer-motion';
+import api from '../../utils/axios';
 import {
     LayoutDashboard,
     Pill,
@@ -29,7 +31,8 @@ import {
     BookOpen,
     Database,
     TrendingUp,
-    Activity
+    Activity,
+    PackageCheck
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSubscription } from '../../hooks/useSubscription';
@@ -43,6 +46,17 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
     const auth = JSON.parse(atob(localStorage.getItem('token').split('.')[1]));
     const userRole = auth.role;
     const userPermissions = auth.permissions || [];
+
+    // Fetch pending payments count for admin
+    const { data: pendingPayments } = useQuery({
+        queryKey: ['pending-payments-count'],
+        queryFn: async () => {
+            const res = await api.get('/super-admin/payments/pending-count');
+            return res.data.count;
+        },
+        enabled: isAdmin && userRole === 'superAdmin',
+        refetchInterval: 60000 // Refetch every minute
+    });
 
     // Helper to check permission
     const hasPermission = (item) => {
@@ -104,17 +118,32 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
                 { path: '/admin/legal', icon: Scale, label: 'legalCMS' },
                 { path: '/admin/broadcasts', icon: Bell, label: 'broadcasts' },
                 { path: '/admin/contacts', icon: MessageSquareMore, label: 'supportInbox' },
+                { path: '/admin/notifications', icon: Bell, label: 'notifications' },
                 { path: '/admin/help', icon: BookOpen, label: 'helpCenter' },
                 { path: '/admin/security', icon: ShieldAlert, label: 'security' },
+
             ]
         }
     ] : [
         {
-            title: 'salesAndInventory',
+            title: 'inventoryOperations',
             items: [
                 { path: '/dashboard/medicines', icon: Pill, label: 'medicines', permission: 'manage_medicines' },
+                { path: '/dashboard/smart-receive', icon: PackageCheck, label: 'smartReceive', permission: 'manage_medicines' },
+            ].filter(hasPermission)
+        },
+        {
+            title: 'pointOfSale',
+            items: [
                 { path: '/dashboard/sales', icon: ShoppingCart, label: 'sales', permission: 'manage_sales' },
                 { path: '/dashboard/returns', icon: RotateCcw, label: 'returns', permission: 'manage_sales' },
+            ].filter(hasPermission)
+        },
+        {
+            title: 'partnerRegistry',
+            items: [
+                { path: '/dashboard/customers', icon: Users, label: 'customers', permission: 'manage_customers' },
+                { path: '/dashboard/suppliers', icon: Truck, label: 'suppliers', permission: 'manage_suppliers' },
             ].filter(hasPermission)
         },
         {
@@ -126,29 +155,36 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
             ].filter(hasPermission)
         },
         {
-            title: 'partnerRegistry',
-            items: [
-                { path: '/dashboard/customers', icon: Users, label: 'customers', permission: 'manage_customers' },
-                { path: '/dashboard/suppliers', icon: Truck, label: 'suppliers', permission: 'manage_suppliers' },
-            ].filter(hasPermission)
-        },
-        {
-            title: 'platformHub',
+            title: 'intelligenceHub',
             items: [
                 { path: '/dashboard/reports', icon: BarChart3, label: 'reports', permission: 'view_reports', feature: 'advanced_analytics' },
                 { path: '/dashboard/reports/operational-intelligence?tab=audit', icon: ShieldAlert, label: 'auditLogs', roles: ['owner'], feature: 'audit_logs' },
                 { path: '/dashboard/staff', icon: Users, label: 'staffManagement', permission: 'manage_staff' },
+                { path: '/dashboard/settings', icon: Settings, label: 'settings', permission: 'manage_settings' },
                 { path: '/dashboard/subscription', icon: CreditCard, label: 'subscription', roles: ['owner'] },
                 { path: '/dashboard/legal', icon: Scale, label: 'legal' },
                 { path: '/dashboard/help', icon: BookOpen, label: 'helpCenter' },
-                { path: '/dashboard/settings', icon: Settings, label: 'settings', permission: 'manage_settings' },
             ].filter(hasPermission)
         }
     ];
 
+    const filteredMenuGroups = menuGroups.filter(g => g.items.length > 0);
+
     const [internalOpen, setInternalOpen] = useState(window.innerWidth >= 1280);
     const [isHovered, setIsHovered] = useState(false);
     const [width, setWidth] = useState(window.innerWidth);
+
+    // Default open the first two groups, or all if admin
+    const [expandedGroups, setExpandedGroups] = useState(
+        filteredMenuGroups.reduce((acc, group, idx) => {
+            acc[group.title] = isAdmin ? true : idx < 2;
+            return acc;
+        }, {})
+    );
+
+    const toggleGroup = (title) => {
+        setExpandedGroups(prev => ({ ...prev, [title]: !prev[title] }));
+    };
 
     // Use passed props if forceMobile is true, otherwise internal state
     const isOpen = forceMobile ? mobileOpen : internalOpen;
@@ -288,44 +324,72 @@ const Sidebar = ({ isAdmin, forceMobile, mobileOpen, onMobileClose }) => {
                         )}
                     </NavLink>
 
-                    {menuGroups.map((group) => (
+                    {filteredMenuGroups.map((group) => (
                         <div key={group.title} className="space-y-1.5">
                             {isExpanded ? (
-                                <h3 className={`px-4 text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-3 ${isRtl ? 'text-right' : ''}`}>
-                                    {t(group.title) || group.title}
-                                </h3>
+                                <button
+                                    onClick={() => toggleGroup(group.title)}
+                                    className={`w-full px-4 flex items-center justify-between py-2 text-[10px] font-black uppercase tracking-[0.2em] mb-1 hover:bg-slate-50 transition-colors rounded-xl ${isRtl ? 'flex-row-reverse' : ''}`}
+                                >
+                                    <span className="text-slate-400">{t(group.title) || group.title}</span>
+                                    <ChevronRight className={`w-3.5 h-3.5 text-slate-300 transition-transform ${expandedGroups[group.title] ? 'rotate-90' : (isRtl ? 'rotate-180' : '')}`} />
+                                </button>
                             ) : (
-                                <div className="h-px bg-slate-100 mx-4 mb-4" />
+                                <div className="h-px bg-slate-100 mx-4 my-3" />
                             )}
 
-                            <div className="space-y-1">
-                                {group.items.map((item, itemIdx) => (
-                                    <NavLink
-                                        key={`${group.title}-${item.path}-${itemIdx}`}
-                                        to={item.path}
-                                        onClick={() => window.innerWidth < 1024 && setIsOpen(false)}
-                                        className={({ isActive }) => `
-                                            flex items-center ${!isExpanded ? 'justify-center px-0' : 'justify-between px-4'} py-3 rounded-2xl transition-all group
-                                            ${isActive
-                                                ? 'bg-slate-900 text-white shadow-lg'
-                                                : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'}
-                                            ${isRtl ? 'flex-row-reverse' : 'flex-row'}
-                                        `}
+                            <AnimatePresence initial={false}>
+                                {(expandedGroups[group.title] || !isExpanded) && (
+                                    <motion.div
+                                        initial={{ height: 0, opacity: 0 }}
+                                        animate={{ height: 'auto', opacity: 1 }}
+                                        exit={{ height: 0, opacity: 0 }}
+                                        transition={{ duration: 0.2 }}
+                                        className="space-y-1 overflow-hidden"
                                     >
-                                        {({ isActive }) => (
-                                            <>
-                                                <div className={`flex items-center gap-3 ${isRtl ? 'flex-row-reverse' : ''}`}>
-                                                    <item.icon className={`w-5 h-5 transition-transform group-hover:scale-110 ${isActive ? 'text-shifa-green' : 'text-slate-400'}`} />
-                                                    {isExpanded && <span className="font-black text-xs tracking-tight">{t(item.label)}</span>}
-                                                </div>
-                                                {isActive && isExpanded && (
-                                                    <div className={`w-1 h-4 bg-shifa-green rounded-full ${isRtl ? 'mr-auto' : 'ml-auto'}`} />
+                                        {group.items.map((item, itemIdx) => (
+                                            <NavLink
+                                                key={`${group.title}-${item.path}-${itemIdx}`}
+                                                to={item.path}
+                                                onClick={() => window.innerWidth < 1024 && setIsOpen(false)}
+                                                className={({ isActive }) => `
+                                                    flex items-center ${!isExpanded ? 'justify-center px-0' : 'justify-between px-4'} py-3 rounded-2xl transition-all group
+                                                    ${isActive
+                                                        ? 'bg-slate-900 text-white shadow-lg'
+                                                        : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'}
+                                                    ${isRtl ? 'flex-row-reverse' : 'flex-row'}
+                                                `}
+                                            >
+                                                {({ isActive }) => (
+                                                    <>
+                                                        <div className={`flex items-center gap-3 ${isRtl ? 'flex-row-reverse' : ''}`}>
+                                                            <div className="relative">
+                                                                <item.icon className={`w-5 h-5 transition-transform group-hover:scale-110 ${isActive ? 'text-shifa-green' : 'text-slate-400'}`} />
+                                                                {isAdmin && item.path === '/admin/payments' && pendingPayments > 0 && (
+                                                                    <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-red-500 rounded-full border-2 border-white animate-pulse" />
+                                                                )}
+                                                            </div>
+                                                            {isExpanded && (
+                                                                <div className="flex items-center gap-2">
+                                                                    <span className="font-black text-xs tracking-tight">{t(item.label)}</span>
+                                                                    {isAdmin && item.path === '/admin/payments' && pendingPayments > 0 && (
+                                                                        <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-[8px] text-white font-black animate-bounce">
+                                                                            {pendingPayments}
+                                                                        </span>
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                        {isActive && isExpanded && (
+                                                            <div className={`w-1 h-4 bg-shifa-green rounded-full ${isRtl ? 'mr-auto' : 'ml-auto'}`} />
+                                                        )}
+                                                    </>
                                                 )}
-                                            </>
-                                        )}
-                                    </NavLink>
-                                ))}
-                            </div>
+                                            </NavLink>
+                                        ))}
+                                    </motion.div>
+                                )}
+                            </AnimatePresence>
                         </div>
                     ))}
                 </nav>

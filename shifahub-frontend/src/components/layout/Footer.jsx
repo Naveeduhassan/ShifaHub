@@ -35,7 +35,8 @@ const Footer = () => {
                     <div className="md:col-span-2 text-right md:text-left">
                         <Link to="/" className={`inline-flex items-center gap-3 mb-8 group ${isRtl ? 'flex-row-reverse' : ''}`}>
                             <div className="w-12 h-12 bg-white/10 backdrop-blur-md border border-white/10 rounded-2xl flex items-center justify-center group-hover:bg-white/20 transition-all duration-300">
-                                <img src={logo} alt="ShifaHub Logo" className="w-9 h-9 rounded-xl shadow-lg" />
+                                <img src={logo} alt="ShifaHub Logo" loading="lazy" className="w-9 h-9 rounded-xl shadow-lg" />
+
                             </div>
                             <div className={`flex flex-col ${isRtl ? 'items-end' : 'items-start'}`}>
                                 <span className="text-3xl font-black tracking-tighter text-white">

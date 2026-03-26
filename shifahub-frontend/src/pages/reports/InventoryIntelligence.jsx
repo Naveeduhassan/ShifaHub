@@ -27,7 +27,8 @@ import {
 import api from '../../utils/axios';
 import Skeleton from '../../components/ui/Skeleton';
 import { toast } from 'react-hot-toast';
-import moment from 'moment';
+import { format } from 'date-fns';
+import ReportTabs from '../../components/reports/ReportTabs';
 
 const InventoryIntelligence = () => {
     const { t, i18n } = useTranslation();
@@ -107,6 +108,8 @@ const InventoryIntelligence = () => {
             className={`space-y-8 pb-12 ${isRtl ? 'font-urdu' : ''}`}
             dir={isRtl ? 'rtl' : 'ltr'}
         >
+            <ReportTabs />
+
             {/* Pro Header */}
             <div className="bg-slate-900 p-10 rounded-[3.5rem] text-white relative overflow-hidden shadow-2xl shadow-emerald-100">
                 <div className="absolute top-0 right-0 p-20 opacity-10 blur-3xl bg-emerald-500 w-96 h-96 rounded-full -mr-48 -mt-48" />
@@ -200,7 +203,7 @@ const InventoryIntelligence = () => {
                         </div>
                         <div className="h-[400px] w-full relative">
                             {chartsReady && (
-                                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0} aspect={1} debounce={200}>
+                                <ResponsiveContainer width="100%" aspect={1} minWidth={10} minHeight={10} debounce={200}>
                                     <PieChart>
                                         <Pie
                                             data={[
@@ -318,7 +321,8 @@ const InventoryIntelligence = () => {
                                         <td className="px-8 py-6 font-black text-slate-900">{item.quantity} Units</td>
                                         <td className="px-8 py-6">
                                             <span className="bg-rose-100 text-rose-600 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest">
-                                                {moment(item.expiry).format('DD MMM YYYY')}
+                                                {format(new Date(item.expiry), 'dd MMM yyyy')}
+
                                             </span>
                                         </td>
                                         <td className="px-8 py-6 font-black text-rose-600">{formatCurrency(item.value)}</td>

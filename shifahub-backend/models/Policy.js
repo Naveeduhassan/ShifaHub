@@ -23,7 +23,13 @@ const PolicySchema = new mongoose.Schema({
     updatedBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
-    }
+    },
+    versions: [{
+        content: String,
+        updatedAt: { type: Date, default: Date.now },
+        updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        versionNotes: String
+    }]
 }, { timestamps: true });
 
 export default mongoose.model('Policy', PolicySchema);

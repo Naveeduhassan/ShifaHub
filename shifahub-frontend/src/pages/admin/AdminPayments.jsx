@@ -10,7 +10,8 @@ import {
     Filter,
     Eye,
     Trash2,
-    Download
+    Download,
+    AlertTriangle
 } from 'lucide-react';
 import api from '../../utils/axios';
 import toast from 'react-hot-toast';
@@ -73,7 +74,7 @@ const AdminPayments = () => {
         if (!selectedIds.length) return;
         if (!window.confirm(`Delete ${selectedIds.length} payments?`)) return;
         try {
-            await api.post('/subscription/payments/bulk-delete', { ids: selectedIds });
+            await api.post('/super-admin/payments/bulk-delete', { ids: selectedIds });
             setSelectedIds([]);
             queryClient.invalidateQueries({ queryKey: ['admin-payments'] });
             toast.success('Payments deleted successfully');
@@ -192,11 +193,35 @@ const AdminPayments = () => {
                                             {payment.senderPhone && <span>Phone: {payment.senderPhone}</span>}
                                             {payment.senderEmail && <span>Email: {payment.senderEmail}</span>}
                                         </div>
+
+                                        {payment.isHighRisk && (
+                                            <div className="mt-3 flex items-center gap-2 text-rose-600 bg-rose-50 px-3 py-1.5 rounded-xl border border-rose-100 w-fit animate-pulse">
+                                                <AlertTriangle className="w-4 h-4 fill-rose-600/10" />
+                                                <span className="text-[10px] font-black uppercase tracking-wider">Fraud Warning: {payment.riskReason}</span>
+                                            </div>
+                                        )}
                                     </div>
                                 </div>
 
                                 <div className="flex items-center gap-3 self-end lg:self-center">
                                     <input type="checkbox" className="h-4 w-4" checked={selectedIds.includes(payment._id)} onChange={() => toggleSelect(payment._id)} />
+                                    {payment.receiptUrl && (
+                                        <div
+                                            className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 cursor-pointer hover:opacity-80 transition-opacity"
+                                            onClick={() => {
+                                                const url = payment.receiptUrl.startsWith('http')
+                                                    ? payment.receiptUrl
+                                                    : `http://localhost:5000/${payment.receiptUrl}`;
+                                                setSelectedImage(url);
+                                            }}
+                                        >
+                                            <img
+                                                src={payment.receiptUrl.startsWith('http') ? payment.receiptUrl : `http://localhost:5000/${payment.receiptUrl}`}
+                                                alt="Proof"
+                                                className="w-full h-full object-cover"
+                                            />
+                                        </div>
+                                    )}
                                     {payment.receiptUrl && (
                                         <Button
                                             variant="outline"

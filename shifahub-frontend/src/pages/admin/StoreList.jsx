@@ -1,7 +1,7 @@
 // src/pages/admin/StoreList.jsx
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import api from '../../utils/axios';
 import toast from 'react-hot-toast';
 import {
@@ -20,17 +20,22 @@ import { motion } from 'framer-motion';
 
 const StoreList = () => {
     const navigate = useNavigate();
+    const location = useLocation();
     const queryClient = useQueryClient();
+    const [filterStatus, setFilterStatus] = useState(location.state?.filter || 'all'); // all, paid, unpaid, pending, blocked
     const [searchTerm, setSearchTerm] = useState('');
-    const [filterStatus, setFilterStatus] = useState('all'); // all, active, blocked, trial
 
-    const { isLoading, error, data: stores = [] } = useQuery({
-        queryKey: ['stores'],
+    const [page, setPage] = useState(1);
+    const { isLoading, error, data } = useQuery({
+        queryKey: ['stores', page, searchTerm, filterStatus],
         queryFn: async () => {
-            const res = await api.get('/super-admin/stores');
+            const res = await api.get(`/super-admin/stores?page=${page}&limit=10&search=${searchTerm}&status=${filterStatus === 'pending' ? 'pending' : ''}`);
             return res.data;
         }
     });
+
+    const stores = data?.stores || [];
+    const totalPages = data?.totalPages || 1;
 
     const deleteMutation = useMutation({
         mutationFn: (id) => api.delete(`/super-admin/stores/${id}`),
@@ -86,10 +91,10 @@ const StoreList = () => {
             store.ownerId?.email?.toLowerCase().includes(searchTerm.toLowerCase());
 
         if (filterStatus === 'all') return matchesSearch;
-        if (filterStatus === 'active') return matchesSearch && store.isActive && !store.isBlocked && store.approvalStatus === 'approved';
-        if (filterStatus === 'blocked') return matchesSearch && store.isBlocked;
-        if (filterStatus === 'trial') return matchesSearch && store.subscriptionStatus === 'trial';
+        if (filterStatus === 'paid') return matchesSearch && store.subscriptionStatus === 'active' && !store.isBlocked;
+        if (filterStatus === 'unpaid') return matchesSearch && (store.subscriptionStatus === 'expired' || store.subscriptionStatus === 'trial') && !store.isBlocked;
         if (filterStatus === 'pending') return matchesSearch && store.approvalStatus === 'pending';
+        if (filterStatus === 'blocked') return matchesSearch && store.isBlocked;
         return matchesSearch;
     });
 
@@ -147,10 +152,13 @@ const StoreList = () => {
                     />
                 </div>
                 <div className="md:col-span-2 flex items-center gap-2 bg-white p-2 border border-slate-200 rounded-2xl overflow-x-auto">
-                    {['all', 'pending', 'active', 'trial', 'blocked'].map((status) => (
+                    {['all', 'paid', 'unpaid', 'pending', 'blocked'].map((status) => (
                         <button
                             key={status}
-                            onClick={() => setFilterStatus(status)}
+                            onClick={() => {
+                                setFilterStatus(status);
+                                setPage(1);
+                            }}
                             className={`flex-1 min-w-[70px] py-3 px-4 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${filterStatus === status ? 'bg-slate-900 text-white shadow-lg' : 'text-slate-500 hover:bg-slate-50'}`}
                         >
                             {status}
@@ -223,14 +231,15 @@ const StoreList = () => {
                                                 <AlertCircle className="w-3 h-3" />
                                                 Blocked
                                             </span>
-                                        ) : store.isActive ? (
+                                        ) : store.subscriptionStatus === 'active' ? (
                                             <span className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-50 text-emerald-600 text-[10px] font-black uppercase tracking-widest rounded-full border border-emerald-100">
                                                 <Shield className="w-3 h-3" />
-                                                Operational
+                                                Paid Member
                                             </span>
                                         ) : (
-                                            <span className="px-3 py-1.5 bg-slate-100 text-slate-500 text-[10px] font-black uppercase tracking-widest rounded-full">
-                                                Inactive
+                                            <span className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 text-slate-500 text-[10px] font-black uppercase tracking-widest rounded-full border border-slate-200">
+                                                <X className="w-3 h-3" />
+                                                Unpaid / Trial
                                             </span>
                                         )}
                                     </td>
@@ -316,6 +325,29 @@ const StoreList = () => {
                     </table>
                 </div>
             </div>
+
+            {/* Pagination UI */}
+            {totalPages > 1 && (
+                <div className="flex justify-center items-center gap-4 mt-8 pb-10">
+                    <button
+                        onClick={() => setPage(p => Math.max(1, p - 1))}
+                        disabled={page === 1}
+                        className="px-6 py-3 bg-white border border-slate-200 rounded-2xl font-black text-xs disabled:opacity-50 hover:bg-slate-50 transition-all"
+                    >
+                        Previous
+                    </button>
+                    <span className="font-black text-slate-400 text-xs uppercase tracking-widest">
+                        Page {page} of {totalPages}
+                    </span>
+                    <button
+                        onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                        disabled={page === totalPages}
+                        className="px-6 py-3 bg-white border border-slate-200 rounded-2xl font-black text-xs disabled:opacity-50 hover:bg-slate-50 transition-all"
+                    >
+                        Next
+                    </button>
+                </div>
+            )}
         </motion.div>
     );
 };

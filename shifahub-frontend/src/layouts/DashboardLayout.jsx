@@ -9,6 +9,7 @@ import { logout } from '../utils/auth';
 import { useSubscription } from '../hooks/useSubscription';
 import { Lock, AlertCircle, AlertTriangle, Info, X, Megaphone } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import CommandPalette from '../components/layout/CommandPalette';
 
 const DashboardLayout = () => {
     const { i18n, t } = useTranslation();
@@ -133,6 +134,7 @@ const DashboardLayout = () => {
     if (layout === 'navbar') {
         return (
             <div className={`flex h-screen flex-col bg-gray-50 ${isRtl ? 'font-urdu' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
+                <CommandPalette />
                 <PlatformAlert alert={store?.systemAlert} />
                 <Navbar isAdmin={false} onMobileMenuOpen={() => setMobileMenuOpen(true)} />
                 <Sidebar isAdmin={false} forceMobile={true} mobileOpen={mobileMenuOpen} onMobileClose={() => setMobileMenuOpen(false)} />
@@ -150,6 +152,7 @@ const DashboardLayout = () => {
 
     return (
         <div className={`flex h-screen bg-gray-50 ${isRtl ? 'font-urdu' : ''}`} dir={isRtl ? 'rtl' : 'ltr'}>
+            <CommandPalette />
             <Sidebar isAdmin={false} />
 
             <div className="flex-1 flex flex-col overflow-hidden">

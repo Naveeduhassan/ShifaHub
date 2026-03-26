@@ -30,11 +30,25 @@ export const listBackups = async (req, res) => {
         const files = fs.readdirSync(storeDir)
             .filter(f => f.endsWith('.json.gz'))
             .map(file => {
-                const stats = fs.statSync(path.join(storeDir, file));
+                const filePath = path.join(storeDir, file);
+                const stats = fs.statSync(filePath);
+
+                // Try to read metadata from .meta.json
+                let metadata = null;
+                const metaPath = `${filePath}.meta.json`;
+                if (fs.existsSync(metaPath)) {
+                    try {
+                        metadata = JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+                    } catch (e) {
+                        console.error('Failed to parse metadata for:', file);
+                    }
+                }
+
                 return {
                     fileName: file,
                     size: stats.size,
-                    createdAt: stats.mtime
+                    createdAt: stats.mtime,
+                    metadata
                 };
             })
             .sort((a, b) => b.createdAt - a.createdAt);
@@ -90,6 +104,13 @@ export const restoreBackup = async (req, res) => {
     }
 
     try {
+        // 0. CREATE PRE-RESTORE SAFETY SNAPSHOT (Batch 1 Feature)
+        console.log(`🛡️ Creating safety snapshot for Store ${storeId} before restore...`);
+        const snapshot = await backupStoreData(storeId, req.user.id, 'PRE_RESTORE');
+        if (!snapshot.success) {
+            return res.status(500).json({ msg: 'Failed to create safety snapshot. Restoration aborted to prevent data loss.' });
+        }
+
         // 1. Read and Decompress
         const compressed = fs.readFileSync(filePath);
         const buffer = zlib.gunzipSync(compressed);
@@ -145,9 +166,178 @@ export const restoreBackup = async (req, res) => {
         });
 
         res.json({ msg: 'Data restored successfully. Please refresh your browser.' });
-
     } catch (err) {
         console.error('Restore Error:', err.message);
         res.status(500).json({ msg: 'Critical Failure during restoration' });
+    }
+};
+
+// ✅ Delete Backup File
+export const deleteBackup = async (req, res) => {
+    const { fileName } = req.params;
+    const storeId = req.storeId;
+    const filePath = path.join(BACKUP_DIR, storeId.toString(), fileName);
+    const metaPath = `${filePath}.meta.json`;
+
+    try {
+        if (!fs.existsSync(filePath)) {
+            return res.status(404).json({ msg: 'Backup file not found' });
+        }
+
+        // Delete the backup file
+        fs.unlinkSync(filePath);
+
+        // Delete metadata if it exists
+        if (fs.existsSync(metaPath)) {
+            fs.unlinkSync(metaPath);
+        }
+
+        await logAudit({
+            storeId,
+            staffId: req.user.id,
+            action: 'BACKUP_DELETED',
+            details: `Deleted backup file: ${fileName}`,
+            metadata: { fileName },
+            req
+        });
+
+        res.json({ msg: 'Backup deleted successfully' });
+    } catch (err) {
+        console.error('Delete Backup Error:', err.message);
+        res.status(500).json({ msg: 'Failed to delete backup' });
+    }
+};
+
+// ✅ Verify Backup Integrity
+export const verifyBackupIntegrity = async (req, res) => {
+    const { fileName } = req.params;
+    const storeId = req.storeId;
+    const filePath = path.join(BACKUP_DIR, storeId.toString(), fileName);
+
+    if (!fs.existsSync(filePath)) {
+        return res.status(404).json({ msg: 'Backup file not found' });
+    }
+
+    try {
+        const compressed = fs.readFileSync(filePath);
+        const buffer = zlib.gunzipSync(compressed);
+        const payload = JSON.parse(buffer.toString());
+
+        const { metadata } = payload;
+        const storedHash = metadata.hash;
+
+        if (!storedHash) {
+            return res.json({ status: 'unknown', msg: 'No integrity hash found in metadata.' });
+        }
+
+        // Calculate current hash (excluding the hash field itself from payload if it was added there)
+        // Note: In backupService, we added hash to payload.metadata.hash before stringifying the WHOLE payload.
+        // Wait, if we added it to the payload itself, stringifying it again will change the hash.
+        // Let's re-examine backupService logic.
+
+        // Correct logic: The hash should be of the data part, or the hash should be removed before verification.
+        const verificationPayload = JSON.parse(JSON.stringify(payload));
+        delete verificationPayload.metadata.hash;
+
+        const currentHash = crypto.createHash('sha256').update(JSON.stringify(verificationPayload)).digest('hex');
+
+        if (currentHash === storedHash) {
+            res.json({ status: 'valid', msg: 'Integrity verified. File is authentic.' });
+        } else {
+            res.status(400).json({ status: 'invalid', msg: 'Integrity check failed! This backup may be corrupted or tampered with.' });
+        }
+    } catch (err) {
+        console.error('Verify Integrity Error:', err.message);
+        res.status(500).json({ msg: 'Integrity verification failed' });
+    }
+};
+
+// ✅ Upload External Backup
+export const uploadBackup = async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ msg: 'No backup file uploaded' });
+        }
+
+        const storeId = req.storeId;
+        const tempPath = req.file.path;
+        const originalName = req.file.originalname;
+
+        // Ensure destination directory exists
+        const storeDir = path.join(BACKUP_DIR, storeId.toString());
+        if (!fs.existsSync(storeDir)) {
+            fs.mkdirSync(storeDir, { recursive: true });
+        }
+
+        // New name to prevent collisions and maintain format
+        const timestamp = new Date().getTime();
+        const fileName = `backup-imported-${timestamp}.json.gz`;
+        const finalPath = path.join(storeDir, fileName);
+
+        // Move file
+        fs.renameSync(tempPath, finalPath);
+
+        // Extract metadata for the .meta.json file
+        const compressed = fs.readFileSync(finalPath);
+        const buffer = zlib.gunzipSync(compressed);
+        const payload = JSON.parse(buffer.toString());
+
+        const metaPath = `${finalPath}.meta.json`;
+        fs.writeFileSync(metaPath, JSON.stringify(payload.metadata));
+
+        await logAudit({
+            storeId,
+            staffId: req.user.id,
+            action: 'BACKUP_IMPORTED',
+            details: `Imported external backup file: ${originalName} as ${fileName}`,
+            metadata: { originalName, fileName },
+            req
+        });
+
+        res.json({ msg: 'External backup imported successfully', fileName });
+    } catch (err) {
+        console.error('Upload Backup Error:', err.message);
+        res.status(500).json({ msg: 'Failed to import backup' });
+    }
+};
+
+// ✅ Compare Two Backups
+export const compareBackups = async (req, res) => {
+    const { fileA, fileB } = req.body;
+    const storeId = req.storeId;
+    const pathA = path.join(BACKUP_DIR, storeId.toString(), fileA);
+    const pathB = path.join(BACKUP_DIR, storeId.toString(), fileB);
+
+    try {
+        if (!fs.existsSync(pathA) || !fs.existsSync(pathB)) {
+            return res.status(404).json({ msg: 'One or both backup files not found' });
+        }
+
+        const readMeta = (filePath) => {
+            const metaPath = `${filePath}.meta.json`;
+            if (fs.existsSync(metaPath)) {
+                return JSON.parse(fs.readFileSync(metaPath, 'utf8'));
+            }
+            // Fallback to reading the full file if meta is missing
+            const compressed = fs.readFileSync(filePath);
+            const buffer = zlib.gunzipSync(compressed);
+            return JSON.parse(buffer.toString()).metadata;
+        };
+
+        const metaA = readMeta(pathA);
+        const metaB = readMeta(pathB);
+
+        const diff = {
+            medicines: (metaA.counts?.medicines || 0) - (metaB.counts?.medicines || 0),
+            sales: (metaA.counts?.sales || 0) - (metaB.counts?.sales || 0),
+            customers: (metaA.counts?.customers || 0) - (metaB.counts?.customers || 0),
+            expenses: (metaA.counts?.expenses || 0) - (metaB.counts?.expenses || 0),
+            dateDiff: new Date(metaA.backupDate) - new Date(metaB.backupDate)
+        };
+
+        res.json({ fileA: metaA, fileB: metaB, diff });
+    } catch (err) {
+        console.error('Compare Backups Error:', err.message);
+        res.status(500).json({ msg: 'Failed to compare backups' });
     }
 };

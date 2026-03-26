@@ -19,15 +19,18 @@ const UserList = () => {
         role: 'staff',
         storeId: ''
     });
+    const [page, setPage] = useState(1);
+    const [totalPages, setTotalPages] = useState(1);
 
     const fetchData = async () => {
         try {
             const [userRes, storeRes] = await Promise.all([
-                api.get('/super-admin/users'),
-                api.get('/super-admin/stores')
+                api.get(`/super-admin/users?page=${page}&limit=10&search=${searchTerm}`),
+                api.get('/super-admin/stores?limit=100') // Fetch all stores for the dropdown
             ]);
-            setUsers(userRes.data);
-            setStores(storeRes.data);
+            setUsers(userRes.data.users || []);
+            setTotalPages(userRes.data.totalPages || 1);
+            setStores(storeRes.data.stores || []);
         } catch (err) {
             console.error('Error fetching data:', err);
         } finally {
@@ -37,7 +40,7 @@ const UserList = () => {
 
     useEffect(() => {
         fetchData();
-    }, []);
+    }, [page, searchTerm]);
 
     const handleDelete = async (id) => {
         if (window.confirm('Are you sure you want to delete this user?')) {
@@ -228,6 +231,29 @@ const UserList = () => {
                     )
                 }
             </div>
+
+            {/* Pagination UI */}
+            {totalPages > 1 && (
+                <div className="flex justify-center items-center gap-4 mt-8 pb-10">
+                    <button
+                        onClick={() => setPage(p => Math.max(1, p - 1))}
+                        disabled={page === 1}
+                        className="px-6 py-3 bg-white border border-slate-200 rounded-2xl font-black text-xs disabled:opacity-50 hover:bg-slate-50 transition-all"
+                    >
+                        Previous
+                    </button>
+                    <span className="font-black text-slate-400 text-xs uppercase tracking-widest">
+                        Page {page} of {totalPages}
+                    </span>
+                    <button
+                        onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                        disabled={page === totalPages}
+                        className="px-6 py-3 bg-white border border-slate-200 rounded-2xl font-black text-xs disabled:opacity-50 hover:bg-slate-50 transition-all"
+                    >
+                        Next
+                    </button>
+                </div>
+            )}
 
             {/* Create User Modal */}
             <AnimatePresence>

@@ -30,8 +30,7 @@ import {
 } from 'recharts';
 import { useTranslation } from 'react-i18next';
 import api from '../../utils/axios';
-import Skeleton from '../../components/ui/Skeleton';
-import moment from 'moment';
+import ReportTabs from '../../components/reports/ReportTabs';
 
 const FinancialHealth = () => {
     const { t, i18n } = useTranslation();
@@ -58,7 +57,8 @@ const FinancialHealth = () => {
             const url = window.URL.createObjectURL(new Blob([response.data]));
             const link = document.createElement('a');
             link.href = url;
-            link.setAttribute('download', `Capital-Audit-${moment().format('YYYY-MM-DD')}.pdf`);
+            link.setAttribute('download', `Capital-Audit-${format(new Date(), 'yyyy-MM-dd')}.pdf`);
+
             document.body.appendChild(link);
             link.click();
             link.remove();
@@ -122,6 +122,8 @@ const FinancialHealth = () => {
             className={`space-y-8 pb-12 ${isRtl ? 'font-urdu' : ''}`}
             dir={isRtl ? 'rtl' : 'ltr'}
         >
+            <ReportTabs />
+
             {/* Pro Header */}
             <div className="bg-slate-900 p-10 rounded-[3.5rem] text-white relative overflow-hidden shadow-2xl shadow-indigo-100">
                 <div className="absolute top-0 right-0 p-20 opacity-10 blur-3xl bg-indigo-500 w-96 h-96 rounded-full -mr-48 -mt-48" />
@@ -198,7 +200,7 @@ const FinancialHealth = () => {
                         <h3 className="text-2xl font-black text-slate-900 mb-10 tracking-tight italic">Liability vs Asset Balance</h3>
                         <div className="h-[400px] w-full relative">
                             {chartsReady && (
-                                <ResponsiveContainer width="100%" height="100%" minWidth={0} minHeight={0} aspect={1} debounce={200}>
+                                <ResponsiveContainer width="100%" aspect={1} minWidth={10} minHeight={10} debounce={200}>
                                     <PieChart>
                                         <Pie
                                             data={[
@@ -316,7 +318,8 @@ const FinancialHealth = () => {
                                         </td>
                                         <td className="px-8 py-6 font-black text-slate-900">{formatCurrency(customer.balance)}</td>
                                         <td className="px-8 py-6 font-bold text-slate-500">
-                                            {customer.lastPaymentDate ? moment(customer.lastPaymentDate).fromNow() : 'No History'}
+                                            {customer.lastPaymentDate ? formatDistanceToNow(new Date(customer.lastPaymentDate), { addSuffix: true }) : 'No History'}
+
                                         </td>
                                         <td className="px-8 py-6 text-right">
                                             <button
@@ -411,7 +414,8 @@ const FinancialHealth = () => {
                                                 {item.daysOld} Days Overdue
                                             </span>
                                         </td>
-                                        <td className="px-8 py-6 font-bold text-slate-500">{moment(item.date).format('DD MMM YYYY')}</td>
+                                        <td className="px-8 py-6 font-bold text-slate-500">{format(new Date(item.date), 'dd MMM yyyy')}</td>
+
                                         <td className="px-8 py-6 text-right">
                                             <button
                                                 onClick={() => navigate(`/dashboard/ledger/supplier?id=${item.supplierId}`)}

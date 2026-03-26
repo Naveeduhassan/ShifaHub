@@ -37,6 +37,7 @@ const StoreList = lazy(() => import('./pages/admin/StoreList'));
 const CreateStore = lazy(() => import('./pages/admin/CreateStore'));
 const EditStore = lazy(() => import('./pages/admin/EditStore'));
 const LegalManager = lazy(() => import('./pages/super-admin/LegalManager'));
+const HelpManager = lazy(() => import('./pages/super-admin/HelpManager'));
 const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
 const UserList = lazy(() => import('./pages/admin/UserList'));
 const AnalyticsDashboard = lazy(() => import('./pages/admin/AnalyticsDashboard'));
@@ -58,6 +59,7 @@ const AdminAddonManager = lazy(() => import('./pages/admin/AdminAddonManager'));
 const Sales = lazy(() => import('./pages/sales/Sales'));
 const Returns = lazy(() => import('./pages/sales/Returns'));
 const MedicineList = lazy(() => import('./pages/inventory/MedicineList'));
+const SmartReceive = lazy(() => import('./pages/purchases/SmartReceive'));
 const StoreDashboard = lazy(() => import('./pages/dashboard/StoreDashboard'));
 const Suppliers = lazy(() => import('./pages/suppliers/Suppliers'));
 const Customers = lazy(() => import('./pages/customers/Customers'));
@@ -77,6 +79,7 @@ const SalesAnalytics = lazy(() => import('./pages/reports/SalesAnalytics'));
 const OperationalIntelligence = lazy(() => import('./pages/reports/OperationalIntelligence'));
 const LegalDashboard = lazy(() => import('./pages/dashboard/LegalDashboard'));
 const HelpCenter = lazy(() => import('./pages/common/HelpCenter'));
+const Changelog = lazy(() => import('./pages/common/Changelog'));
 const StoreAddons = lazy(() => import('./pages/dashboard/StoreAddons'));
 
 // Legal Pages
@@ -142,10 +145,14 @@ function App() {
             <Route path="broadcasts" element={<CommunicationCenter />} />
             <Route path="system" element={<SystemMaintenance />} />
             <Route path="security" element={<AdminSecurity />} />
+            <Route path="notifications" element={<Notifications />} />
             <Route path="legal" element={<LegalManager />} />
+
+            <Route path="help-cms" element={<HelpManager />} />
             <Route path="settings" element={<Navigate to="/admin/profile" replace />} />
             <Route path="profile" element={<AdminProfile />} />
             <Route path="help" element={<HelpCenter />} />
+            <Route path="changelog" element={<Changelog />} />
           </Route>
 
           {/* Store Routes */}
@@ -162,6 +169,11 @@ function App() {
             <Route path="medicines" element={
               <PermissionRoute required="manage_medicines">
                 <MedicineList />
+              </PermissionRoute>
+            } />
+            <Route path="smart-receive" element={
+              <PermissionRoute required="manage_medicines">
+                <SmartReceive />
               </PermissionRoute>
             } />
             <Route path="inventory/catalog" element={
@@ -247,6 +259,7 @@ function App() {
               </PermissionGuard>
             } />
             <Route path="help" element={<HelpCenter />} />
+            <Route path="changelog" element={<Changelog />} />
           </Route>
 
           {/* Catch-all */}

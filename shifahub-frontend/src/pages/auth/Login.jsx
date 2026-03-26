@@ -1,11 +1,32 @@
 // src/pages/auth/Login.jsx
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Activity, Mail, Lock, AlertCircle, Loader2, ArrowRight } from 'lucide-react';
+import { Mail, Lock, AlertCircle, Loader2, ArrowRight, ShieldAlert, Timer, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import api from '../../utils/axios';
+
+// ─── Simple Device Fingerprinting ───
+const getDeviceFingerprint = () => {    const data = [
+        navigator.userAgent,
+        navigator.language,
+        screen.width + 'x' + screen.height,
+        new Date().getTimezoneOffset(),
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
+        navigator.hardwareConcurrency,
+        navigator.platform
+    ].join('|');
+
+    // Hash the string (Simple hash for demo, can use crypto-js for better)
+    let hash = 0;
+    for (let i = 0; i < data.length; i++) {
+        const char = data.charCodeAt(i);
+        hash = ((hash << 5) - hash) + char;
+        hash = hash & hash;
+    }
+    return 'DF-' + Math.abs(hash).toString(16);
+};
 
 const Login = () => {
     const { t, i18n } = useTranslation();
@@ -14,31 +35,120 @@ const Login = () => {
     const [password, setPassword] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
+    const [warning, setWarning] = useState('');
     const navigate = useNavigate();
+
+    // ─── Security State ───
+    const [lockUntil, setLockUntil] = useState(null);
+    const [remainingSeconds, setRemainingSeconds] = useState(0);
+    const [captcha, setCaptcha] = useState(null); // { question, token }
+    const [captchaAnswer, setCaptchaAnswer] = useState('');
+    const timerRef = useRef(null);
+
+    // ─── CSRF & Captcha Initialization ───
+    useEffect(() => {
+        // Fetching captcha also initializes the CSRF cookie for the first login attempt
+        fetchCaptcha();
+    }, []);
+
+    // ─── Lockout Timer ───
+    useEffect(() => {
+        if (remainingSeconds > 0) {
+            timerRef.current = setInterval(() => {
+                setRemainingSeconds(prev => {
+                    if (prev <= 1) {
+                        clearInterval(timerRef.current);
+                        setLockUntil(null);
+                        setError('');
+                        return 0;
+                    }
+                    return prev - 1;
+                });
+            }, 1000);
+        }
+        return () => clearInterval(timerRef.current);
+    }, [remainingSeconds]);
+
+    const formatTime = (seconds) => {
+        const mins = Math.floor(seconds / 60);
+        const secs = seconds % 60;
+        return `${mins}:${secs.toString().padStart(2, '0')}`;
+    };
+
+    const fetchCaptcha = async () => {
+        try {
+            const res = await api.get('/auth/captcha');
+            setCaptcha(res.data);
+        } catch (err) {
+            console.error('Failed to fetch captcha');
+        }
+    };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (remainingSeconds > 0) return;
+
         setLoading(true);
         setError('');
+        setWarning('');
 
         try {
-            const res = await api.post('/auth/login', { email, password });
+            const fingerprint = getDeviceFingerprint();
+            const payload = {
+                email,
+                password,
+                deviceFingerprint: fingerprint
+            };
+
+            if (captcha) {
+                payload.captchaToken = captcha.token;
+                payload.captchaAnswer = captchaAnswer;
+            }
+
+            const res = await api.post('/auth/login', payload);
             localStorage.setItem('token', res.data.token);
-            const payload = JSON.parse(atob(res.data.token.split('.')[1]));
+            const decoded = JSON.parse(atob(res.data.token.split('.')[1]));
 
             toast.success(isRtl ? 'لاگ ان کامیاب!' : 'Login successful!');
 
-            if (payload.role === 'superAdmin') {
+            if (res.data.security?.isNewDevice || res.data.security?.isNewIP) {
+                toast(isRtl ? 'نئے آلے سے لاگ ان معلوم ہوا، ای میل چیک کریں۔' : 'New login detected, check your email for alerts.', { icon: '🛡️' });
+            }
+
+            if (decoded.role === 'superAdmin') {
                 navigate('/admin/stores');
             } else {
                 navigate('/dashboard');
             }
         } catch (err) {
-            const rateLimitMsg = err.response?.data?.error?.message;
-            const generalMsg = err.response?.data?.msg;
-            const finalMsg = rateLimitMsg || generalMsg || t('invalidLogin');
-            setError(finalMsg);
-            toast.error(finalMsg);
+            const data = err.response?.data;
+            const code = data?.error?.code;
+
+            // ─── Handle Lockout (423) ───
+            if (err.response?.status === 423 || code === 'ACCOUNT_LOCKED') {
+                setLockUntil(data.error.lockUntil);
+                setRemainingSeconds(data.error.remainingSeconds || 300);
+                setError(isRtl ? `بہت زیادہ کوششیں! اکاؤنٹ ${formatTime(data.error.remainingSeconds || 300)} کے لیے مقفل ہے۔` : `Too many attempts! Locked for ${formatTime(data.error.remainingSeconds || 300)}.`);
+                if (data.error.captcha) setCaptcha(data.error.captcha);
+            }
+            // ─── Handle CAPTCHA Required ───
+            else if (code === 'CAPTCHA_REQUIRED' || code === 'CAPTCHA_FAILED') {
+                setCaptcha(data.error.captcha);
+                setCaptchaAnswer('');
+                setError(data.msg || (isRtl ? 'تصدیق ضروری ہے' : 'Security verification required'));
+            }
+            // ─── Handle Rate Limit (429) ───
+            else if (err.response?.status === 429) {
+                setError(data.msg || (isRtl ? 'بہت زیادہ درخواستیں، تھوڑی دیر بعد کوشش کریں۔' : 'Too many requests. Please slow down.'));
+            }
+            // ─── General Error ───
+            else {
+                const finalMsg = data?.msg || t('invalidLogin');
+                setError(finalMsg);
+                if (data?.error?.warning) setWarning(data.error.warning);
+            }
+
+            toast.error(error || (isRtl ? 'لاگ ان ناکام' : 'Login failed'));
         } finally {
             setLoading(false);
         }
@@ -79,10 +189,20 @@ const Login = () => {
                                 initial={{ opacity: 0, height: 0, scale: 0.95 }}
                                 animate={{ opacity: 1, height: 'auto', scale: 1 }}
                                 exit={{ opacity: 0, height: 0, scale: 0.95 }}
-                                className="bg-red-50 border border-red-100 text-red-600 p-4 rounded-2xl mb-6 flex items-center gap-3 text-sm font-semibold"
+                                className={`p-4 rounded-2xl mb-6 flex items-center gap-3 text-sm font-semibold ${remainingSeconds > 0 ? 'bg-amber-50 border-amber-100 text-amber-700' : 'bg-red-50 border-red-100 text-red-600'}`}
                             >
-                                <AlertCircle className="w-5 h-5 shrink-0" />
+                                {remainingSeconds > 0 ? <Timer className="w-5 h-5 shrink-0" /> : <AlertCircle className="w-5 h-5 shrink-0" />}
                                 {error}
+                            </motion.div>
+                        )}
+                        {warning && !error && (
+                            <motion.div
+                                initial={{ opacity: 0, height: 0 }}
+                                animate={{ opacity: 1, height: 'auto' }}
+                                className="bg-amber-50 border border-amber-100 text-amber-700 p-4 rounded-2xl mb-6 flex items-center gap-3 text-sm font-semibold"
+                            >
+                                <ShieldAlert className="w-5 h-5 shrink-0" />
+                                {warning}
                             </motion.div>
                         )}
                     </AnimatePresence>
@@ -95,8 +215,9 @@ const Login = () => {
                                 <input
                                     type="email"
                                     value={email}
+                                    disabled={remainingSeconds > 0}
                                     onChange={(e) => setEmail(e.target.value)}
-                                    className={`w-full ${isRtl ? 'pr-12 pl-6' : 'pl-12 pr-6'} py-4 bg-slate-50 border border-slate-100 rounded-2xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue/30 focus:bg-white transition-all font-medium`}
+                                    className={`w-full ${isRtl ? 'pr-12 pl-6' : 'pl-12 pr-6'} py-4 bg-slate-50 border border-slate-100 rounded-2xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue/30 focus:bg-white transition-all font-medium disabled:opacity-50`}
                                     placeholder="your@email.com"
                                     autoComplete="username"
                                     required
@@ -111,14 +232,53 @@ const Login = () => {
                                 <input
                                     type="password"
                                     value={password}
+                                    disabled={remainingSeconds > 0}
                                     onChange={(e) => setPassword(e.target.value)}
-                                    className={`w-full ${isRtl ? 'pr-12 pl-6' : 'pl-12 pr-6'} py-4 bg-slate-50 border border-slate-100 rounded-2xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue/30 focus:bg-white transition-all font-medium`}
+                                    className={`w-full ${isRtl ? 'pr-12 pl-6' : 'pl-12 pr-6'} py-4 bg-slate-50 border border-slate-100 rounded-2xl text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-shifa-blue/10 focus:border-shifa-blue/30 focus:bg-white transition-all font-medium disabled:opacity-50`}
                                     placeholder="••••••••"
                                     autoComplete="current-password"
                                     required
                                 />
                             </div>
                         </div>
+
+                        {/* ─── Math CAPTCHA UI ─── */}
+                        <AnimatePresence>
+                            {captcha && remainingSeconds === 0 && (
+                                <motion.div
+                                    initial={{ opacity: 0, height: 0 }}
+                                    animate={{ opacity: 1, height: 'auto' }}
+                                    exit={{ opacity: 0, height: 0 }}
+                                    className="space-y-3 pt-2"
+                                >
+                                    <div className="flex items-center justify-between">
+                                        <label className={`text-slate-700 text-sm font-bold ${isRtl ? 'mr-1' : 'ml-1'}`}>
+                                            {isRtl ? 'تصدیق کریں' : 'Verify you are human'}
+                                        </label>
+                                        <button
+                                            type="button"
+                                            onClick={fetchCaptcha}
+                                            className="text-shifa-blue hover:text-shifa-green transition-colors"
+                                        >
+                                            <RefreshCw className="w-4 h-4" />
+                                        </button>
+                                    </div>
+                                    <div className="flex gap-4 items-center">
+                                        <div className="flex-1 bg-slate-100 border border-slate-200 py-3 rounded-2xl text-center font-bold text-slate-700 text-lg tracking-wider select-none">
+                                            {captcha.question}
+                                        </div>
+                                        <input
+                                            type="number"
+                                            value={captchaAnswer}
+                                            onChange={(e) => setCaptchaAnswer(e.target.value)}
+                                            className="w-24 py-3 bg-white border-2 border-slate-200 rounded-2xl text-center font-bold text-slate-800 focus:border-shifa-blue outline-none transition-all"
+                                            placeholder="?"
+                                            required
+                                        />
+                                    </div>
+                                </motion.div>
+                            )}
+                        </AnimatePresence>
 
                         <div className="flex items-center justify-between text-sm py-2">
                             <label className="flex items-center gap-2 cursor-pointer text-slate-600 font-medium select-none">
@@ -129,14 +289,22 @@ const Login = () => {
                         </div>
 
                         <motion.button
-                            whileHover={{ scale: 1.01 }}
-                            whileTap={{ scale: 0.98 }}
+                            whileHover={{ scale: remainingSeconds > 0 ? 1 : 1.01 }}
+                            whileTap={{ scale: remainingSeconds > 0 ? 1 : 0.98 }}
                             type="submit"
-                            disabled={loading}
-                            className="w-full bg-slate-900 group text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-2 hover:bg-slate-800 transition-all shadow-xl shadow-slate-900/10 disabled:opacity-70 disabled:cursor-not-allowed"
+                            disabled={loading || remainingSeconds > 0}
+                            className={`w-full group py-4 rounded-2xl font-bold flex items-center justify-center gap-2 transition-all shadow-xl disabled:cursor-not-allowed ${remainingSeconds > 0
+                                ? 'bg-slate-200 text-slate-500 shadow-none'
+                                : 'bg-slate-900 text-white hover:bg-slate-800 shadow-slate-900/10'
+                                }`}
                         >
                             {loading ? (
                                 <Loader2 className="w-5 h-5 animate-spin" />
+                            ) : remainingSeconds > 0 ? (
+                                <>
+                                    <Timer className="w-5 h-5" />
+                                    {isRtl ? `انتظار کریں: ${formatTime(remainingSeconds)}` : `Wait: ${formatTime(remainingSeconds)}`}
+                                </>
                             ) : (
                                 <>
                                     {t('login')}
