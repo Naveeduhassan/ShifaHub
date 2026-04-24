@@ -5,6 +5,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 // Create a transporter using SMTP
+// NOTE: Support both EMAIL_PASS and EMAIL_PASSWORD env var names for compatibility
 const emailUser = (process.env.EMAIL_USER || '').trim();
 const emailPass = (process.env.EMAIL_PASS || process.env.EMAIL_PASSWORD || '').trim();
 const emailHost = (process.env.EMAIL_HOST || 'smtp.gmail.com').trim();
@@ -12,19 +13,10 @@ const emailPort = parseInt((process.env.EMAIL_PORT || '587').trim(), 10);
 const emailSecure = (process.env.EMAIL_SECURE || '').trim() === 'true' || emailPort === 465;
 
 // Initialize transporter
-let transporterConfig = {
-    pool: true, // Use pooling for better performance in loops (cron jobs)
-    maxConnections: 5,
-    maxMessages: 100,
-    rateDelta: 1000,
-    rateLimit: 5, // 5 messages per second
-    socketTimeout: 30000, // 30 seconds
-    connectionTimeout: 30000,
-};
+let transporterConfig;
 
 if (emailHost.includes('gmail.com')) {
     transporterConfig = {
-        ...transporterConfig,
         service: 'gmail',
         auth: {
             user: emailUser,
@@ -33,7 +25,6 @@ if (emailHost.includes('gmail.com')) {
     };
 } else {
     transporterConfig = {
-        ...transporterConfig,
         host: emailHost,
         port: emailPort,
         secure: emailSecure,
@@ -49,9 +40,15 @@ const transporter = nodemailer.createTransport(transporterConfig);
 export const sendEmail = async (to, subject, text, html) => {
     try {
         if (!emailUser || !emailPass) {
-            console.warn('⚠️ Email credentials not found in .env. Skipping email...');
+            console.warn('⚠️ Email credentials not found in .env (EMAIL_USER/EMAIL_PASS or EMAIL_PASSWORD). Skipping email...');
             return;
         }
+
+        // Professional Debug Logging (Safely masked)
+        const passPreview = emailPass.length > 3 ? emailPass.substring(0, 2) + '*'.repeat(emailPass.length - 2) : '***';
+        console.log(`📧 Connection Debug: User=${emailUser}, Host=${emailHost}, Port=${emailPort}, Secure=${emailSecure}`);
+        console.log(`📧 Password Check: Length=${emailPass.length}, Preview=${passPreview}`);
+        console.log(`📧 Attempting to send email to ${to} with subject: ${subject}`);
 
         const fromName = process.env.EMAIL_FROM_NAME || 'ShifaHub Alerts';
         const fromAddress = `${fromName} <${emailUser}>`;
@@ -68,229 +65,170 @@ export const sendEmail = async (to, subject, text, html) => {
         return info;
     } catch (error) {
         console.error('❌ Email failed to send:', error.message);
+        if (error.message.includes('535')) {
+            console.error('💡 PRO TIP: This usually means "Invalid login". If using Gmail, please use an App Password.');
+        }
     }
 };
 
-/**
- * PRO Template Generator
- */
 export const getTemplate = (type, data) => {
     const key = (type || '').toString().toLowerCase().replace(/[-\s]/g, '_');
-    const lang = data.lang || 'en'; // 'en', 'ur', or 'both'
 
-    // Design Tokens (Pro Palette)
-    const colors = {
-        primary: '#3b82f6',   // Blue 500
-        emerald: '#10b981',   // Success
-        amber: '#f59e0b',     // Warning
-        rose: '#f43f5e',      // Critical
-        slate: '#0f172a',     // Dark
-        gray: '#64748b'       // Muted
-    };
-
-    const containerStyle = `
-        background-color: #f8fafc;
-        font-family: 'Inter', 'Noto Sans Arabic', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-        padding: 40px 20px;
-        color: #1e293b;
-        margin: 0;
-    `;
-
-    const cardStyle = `
-        max-width: 600px;
-        margin: 0 auto;
-        background: #ffffff;
-        border-radius: 16px;
-        overflow: hidden;
-        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
-    `;
-
-    const headerHtml = `
-        <div style="background: ${colors.slate}; padding: 32px; text-align: center;">
-            <h1 style="margin: 0; color: #ffffff; font-size: 24px; font-weight: 800; letter-spacing: -0.025em;">Shifa<span style="color: ${colors.primary};">Hub</span></h1>
-            <p style="margin: 4px 0 0; color: #94a3b8; font-size: 14px;">Smart Medical Store Management</p>
-        </div>
-    `;
-
-    const footerHtml = `
-        <div style="padding: 32px; text-align: center; background: #f1f5f9;">
-            <p style="margin: 0; font-size: 12px; color: ${colors.gray};">
-                © ${new Date().getFullYear()} ShifaHub Platform. All rights reserved.
-            </p>
-            <div style="margin-top: 16px;">
-                <a href="https://shifahub.pk" style="color: ${colors.primary}; text-decoration: none; font-size: 12px; font-weight: 600;">Visit Dashboard</a>
-                <span style="margin: 0 8px; color: #cbd5e1;">•</span>
-                <a href="https://shifahub.pk/support" style="color: ${colors.primary}; text-decoration: none; font-size: 12px; font-weight: 600;">Support Center</a>
-            </div>
-        </div>
-    `;
-
-    const buttonHelper = (url, label, color = colors.primary) => `
-        <div style="margin-top: 32px; text-align: center;">
-            <a href="${url}" style="display: inline-block; padding: 14px 28px; border-radius: 8px; background: ${color}; color: #ffffff; text-decoration: none; font-weight: 700; font-size: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);">
-                ${label}
-            </a>
-        </div>
-    `;
-
-    const bilingualContent = (en, ur) => {
-        if (lang === 'en') return `<p style="line-height: 1.6; color: ${colors.gray}; margin-bottom: 24px;">${en}</p>`;
-        if (lang === 'ur') return `<p dir="rtl" style="line-height: 1.8; color: ${colors.gray}; margin-bottom: 24px; font-size: 18px; text-align: right;">${ur}</p>`;
-        // Default to both
-        return `
-            <p style="line-height: 1.6; color: ${colors.gray}; margin-bottom: 12px;">${en}</p>
-            <hr style="border: 0; border-top: 1px solid #f1f5f9; margin: 20px 0;">
-            <p dir="rtl" style="line-height: 1.8; color: ${colors.gray}; margin-bottom: 24px; font-size: 18px; text-align: right;">${ur}</p>
-        `;
-    };
-
-    const summaryTable = (items) => {
-        if (!items || !items.length) return '';
-        let rows = items.map(item => `
-            <tr>
-                <td style="padding: 12px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px;">${item.name}</td>
-                <td style="padding: 12px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; text-align: right; font-weight: 600;">${item.value}</td>
-            </tr>
-        `).join('');
-        return `
-            <table style="width: 100%; border-collapse: collapse; margin: 20px 0;">
-                ${rows}
-            </table>
-        `;
-    };
+    const containerStyle = `font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial; color: #222;`;
+    const cardStyle = `max-width: 680px; margin: 0 auto; padding: 24px; border: 1px solid #ececec; border-radius: 8px; background: #ffffff;`;
+    const headerHtml = `<div style="padding-bottom: 12px; border-bottom: 1px solid #f1f1f1; margin-bottom: 18px;"><h1 style=\"margin:0; font-size:18px; color:#0f172a;\">ShifaHub</h1><p style=\"margin:6px 0 0; color:#6b7280; font-size:13px;\">Smart Medical Store Management</p></div>`;
+    const footerHtml = `<div style="margin-top:20px; border-top:1px solid #f3f4f6; padding-top:12px; color:#6b7280; font-size:12px;">© ${new Date().getFullYear()} ShifaHub. <a href=\"https://shifahub.pk\" style=\"color:#2563eb; text-decoration:none;\">Visit Dashboard</a></div>`;
+    const button = (url, label, color = '#2563eb') => `<a href=\"${url}\" style=\"display:inline-block; padding:10px 16px; border-radius:6px; background:${color}; color:#fff; text-decoration:none; font-weight:600;\">${label}</a>`;
 
     const templates = {
         expiry: {
-            subject: '🚨 Immediate Action: Medicine Expiry Notice',
+            subject: 'ShifaHub: Medicine Expiry Notice',
             html: `
                 <div style="${containerStyle}">
                     <div style="${cardStyle}">
                         ${headerHtml}
-                        <div style="padding: 32px;">
-                            <div style="background: #fff1f2; color: ${colors.rose}; padding: 12px; border-radius: 8px; font-weight: 700; font-size: 14px; margin-bottom: 20px; text-align: center;">
-                                EXPIRY ALERT
-                            </div>
-                            <h2 style="margin: 0 0 16px; font-size: 20px; color: ${colors.slate};">Inventory Expiry Alert</h2>
-                            ${bilingualContent(
-                'The following items are nearing their expiry. Please remove or discount them.',
-                'درج ذیل ادویات کی میعاد ختم ہونے والی ہے۔ براہ کرم انہیں چیک کریں اور ضروری کارروائی کریں۔'
-            )}
-                            <div style="background: #f8fafc; padding: 20px; border-radius: 12px; border: 1px solid #e2e8f0; font-family: monospace; font-size: 13px; color: ${colors.slate};">
-                                ${data.message || ''}
-                            </div>
-                            ${buttonHelper('https://app.shifahub.pk/inventory?filter=expiringSoon', lang === 'ur' ? 'انوینٹری دیکھیں' : 'Manage Expiry', colors.rose)}
-                        </div>
+                        <h2 style="margin:0 0 8px; color:#b91c1c;">Medicine Expiry Alert</h2>
+                        <p style="margin:0 0 12px; color:#374151;">Hello,</p>
+                        <p style="color:#374151; margin:0 0 12px;">The following items are nearing expiry:</p>
+                        <pre style="background:#f8fafc;padding:10px;border-radius:6px;color:#111;">${data.message || 'No details provided'}</pre>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/inventory?filter=expiring', 'View Inventory')}</div>
                         ${footerHtml}
                     </div>
                 </div>
             `
         },
-        grace_period_started: {
-            subject: '⭐ Subscription Alert: Grace Period Started',
+        low_stock: {
+            subject: 'ShifaHub: Low Stock Warning',
             html: `
                 <div style="${containerStyle}">
                     <div style="${cardStyle}">
                         ${headerHtml}
-                        <div style="padding: 32px;">
-                            <div style="background: #fffbeb; color: ${colors.amber}; padding: 12px; border-radius: 8px; font-weight: 700; font-size: 14px; margin-bottom: 20px; text-align: center;">
-                                GRACE PERIOD ACTIVE
-                            </div>
-                            <h2 style="margin: 0 0 16px; font-size: 20px; color: ${colors.slate};">Renew Your Subscription</h2>
-                            ${bilingualContent(
-                `Your subscription has expired, but we have started a **${data.gracePeriodDays || 7} day grace period** to keep your store running.`,
-                `آپ کی سبسکرپشن ختم ہو گئی ہے، لیکن ہم نے آپ کے اسٹور کو جاری رکھنے کے لیے **${data.gracePeriodDays || 7} دن کی رعایت (Grace Period)** شروع کر دی ہے۔`
-            )}
-                            <div style="background: #f0f9ff; border-left: 4px solid ${colors.primary}; padding: 16px; margin: 24px 0; border-radius: 0 8px 8px 0;">
-                                <p style="margin: 0; font-size: 14px; color: ${colors.slate}; font-weight: 600;">
-                                    Deadline: ${data.deadline || '7 days from now'}
-                                </p>
-                            </div>
-                            ${buttonHelper('https://app.shifahub.pk/subscription', lang === 'ur' ? 'ابھی ادائیگی کریں' : 'Renew Subscription', colors.primary)}
-                        </div>
+                        <h2 style="margin:0 0 8px; color:#b45309;">Low Stock Alert</h2>
+                        <p style="color:#374151; margin:0 0 12px;">Some items have reached low stock levels.</p>
+                        <pre style="background:#f8fafc;padding:10px;border-radius:6px;color:#111;">${data.message || 'No details provided'}</pre>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/dashboard/medicines', 'Check Stock')}</div>
                         ${footerHtml}
                     </div>
                 </div>
             `
         },
-        subscription_blocked: {
-            subject: '❌ Access Restricted: Subscription Required',
+        subscription_expiring: {
+            subject: 'ShifaHub: Subscription Expiring Soon',
             html: `
                 <div style="${containerStyle}">
                     <div style="${cardStyle}">
                         ${headerHtml}
-                        <div style="padding: 32px; text-align: center;">
-                            <div style="font-size: 48px; margin-bottom: 16px;">🚫</div>
-                            <h2 style="margin: 0 0 16px; font-size: 20px; color: ${colors.slate};">Store Access Blocked</h2>
-                            ${bilingualContent(
-                'Your account has been restricted due to an expired subscription. Please pay to regain access to your data.',
-                'سبسکرپشن ختم ہونے کی وجہ سے آپ کے اکاؤنٹ تک رسائی عارضی طور پر روک دی گئی ہے۔ براہ کرم رسائی بحال کرنے کے لیے ادائیگی کریں۔'
-            )}
-                            ${buttonHelper('https://app.shifahub.pk/subscription', lang === 'ur' ? 'تجدید کریں' : 'Unlock Dashboard', colors.rose)}
-                        </div>
+                        <h2 style="margin:0 0 8px; color:#b45309;">Subscription Expiry Notice</h2>
+                        <p style="color:#374151; margin:0 0 12px;">Your subscription will expire soon. Please renew to avoid any interruption.</p>
+                        <p style="color:#374151; font-weight:600;">${data.message || ''}</p>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/subscription', 'Renew Now', '#16a34a')}</div>
                         ${footerHtml}
                     </div>
                 </div>
             `
         },
-        daily_report: {
-            subject: `📊 Daily Business Summary: ${new Date().toLocaleDateString()}`,
+        out_of_stock: {
+            subject: 'ShifaHub: Item Out of Stock',
             html: `
                 <div style="${containerStyle}">
                     <div style="${cardStyle}">
                         ${headerHtml}
-                        <div style="padding: 32px;">
-                            <h2 style="margin: 0 0 8px; font-size: 20px; color: ${colors.slate};">Sales Performance</h2>
-                            <p style="color: ${colors.gray}; font-size: 14px; margin-bottom: 24px;">Daily summary for your medical store.</p>
-                            
-                            <div style="background: ${colors.emerald}; padding: 24px; border-radius: 16px; text-align: center; color: #fff; margin-bottom: 24px;">
-                                <p style="margin: 0; font-size: 14px; opacity: 0.9;">Total Revenue</p>
-                                <h3 style="margin: 8px 0 0; font-size: 32px; font-weight: 800;">${data.revenue || '0'}</h3>
-                                ${data.growth ? `<p style="margin: 8px 0 0; font-size: 13px; font-weight: 600; background: rgba(0,0,0,0.1); display: inline-block; padding: 4px 12px; border-radius: 12px;">${data.growth} vs yesterday</p>` : ''}
-                            </div>
-
-                            ${data.stats ? summaryTable(data.stats) : ''}
-
-                            ${buttonHelper('https://app.shifahub.pk/reports/sales', lang === 'ur' ? 'تفصیلی رپورٹ' : 'View Full Analytics', colors.slate)}
-                        </div>
+                        <h2 style="margin:0 0 8px; color:#b91c1c;">Out of Stock Alert</h2>
+                        <p style="color:#374151; margin:0 0 12px;">The following items are out of stock:</p>
+                        <pre style="background:#f8fafc;padding:10px;border-radius:6px;color:#111;">${data.message || 'No details provided'}</pre>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/dashboard/medicines', 'Manage Inventory')}</div>
+                        ${footerHtml}
+                    </div>
+                </div>
+            `
+        },
+        welcome: {
+            subject: 'Welcome to ShifaHub',
+            html: `
+                <div style="${containerStyle}">
+                    <div style="${cardStyle}">
+                        ${headerHtml}
+                        <h2 style="margin:0 0 8px; color:#064e3b;">Welcome aboard!</h2>
+                        <p style="color:#374151; margin:0 0 12px;">Hi ${data?.name || ''},</p>
+                        <p style="color:#374151;">Thanks for joining ShifaHub. Your account is ready — log in to get started.</p>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/login', 'Go to Dashboard')}</div>
+                        ${footerHtml}
+                    </div>
+                </div>
+            `
+        },
+        trial_started: {
+            subject: 'Welcome to ShifaHub: Your 30-Day Free Trial Started',
+            html: `
+                <div style="${containerStyle}">
+                    <div style="${cardStyle}">
+                        ${headerHtml}
+                        <h2 style="margin:0 0 8px; color:#064e3b;">Free Trial Activated 🎁</h2>
+                        <p style="color:#374151; margin:0 0 12px;">Hi,</p>
+                        <p style="color:#374151; margin:0 0 12px;">Your <strong>30-day free trial</strong> for <strong>${data?.name || 'your store'}</strong> has been activated. You now have full access to all premium features of ShifaHub.</p>
+                        <p style="color:#374151; font-weight:600;">Trial Expiry: ${new Date(data?.endDate || Date.now()).toDateString()}</p>
+                        <p style="color:#374151;">Digitize your store, manage inventory, and track sales with ease.</p>
+                        <div style="margin-top:14px">${button('https://app.shifahub.pk/dashboard', 'Explore Dashboard', '#10b981')}</div>
                         ${footerHtml}
                     </div>
                 </div>
             `
         },
         trial_reminder: {
-            subject: `🎁 Free Trial: ${data.daysLeft} days remaining`,
+            subject: `ShifaHub Alert: Your Free Trial expires in ${data?.daysLeft} days`,
             html: `
                 <div style="${containerStyle}">
                     <div style="${cardStyle}">
                         ${headerHtml}
-                        <div style="padding: 32px; text-align: center;">
-                            <div style="font-size: 48px; margin-bottom: 16px;">⏳</div>
-                            <h2 style="margin: 0 0 12px; font-size: 20px; color: ${colors.slate};">Trial Period Ending</h2>
-                            ${bilingualContent(
-                `Your 30-day free trial ends in **${data.daysLeft} days**. Subscribe soon to maintain uninterrupted service.`,
-                `آپ کا 30 دن کا ٹرائل ختم ہونے میں صرف **${data.daysLeft} دن** باقی ہیں۔ اپنی سروس جاری رکھنے کے لیے آج ہی رجسٹر ہوں۔`
-            )}
-                            ${buttonHelper('https://app.shifahub.pk/subscription', lang === 'ur' ? 'پلان منتخب کریں' : 'Explore Plans')}
-                        </div>
+                        <h2 style="margin:0 0 8px; color:#b45309;">Trial Expiry Notice ⏳</h2>
+                        <p style="color:#374151; margin:0 0 12px;">Your free trial for <strong>${data?.storeName || 'your pharmacy'}</strong> is coming to an end in <strong>${data?.daysLeft} days</strong>.</p>
+                        <p style="color:#374151; margin:0 0 12px; font-style:italic; border-left:4px solid #f59e0b; padding-left:12px; background:#fffbeb;">${data?.message || ''}</p>
+                        <p style="color:#374151;">To ensure uninterrupted access to your data and services, please choose a plan and upgrade before the trial ends.</p>
+                        <div style="margin-top:20px">${button('https://app.shifahub.pk/subscription', 'Upgrade Now', '#2563eb')}</div>
+                        ${footerHtml}
+                    </div>
+                </div>
+            `
+        },
+        trial_ended: {
+            subject: 'Important: Your ShifaHub Free Trial has Ended',
+            html: `
+                <div style="${containerStyle}">
+                    <div style="${cardStyle}">
+                        ${headerHtml}
+                        <h2 style="margin:0 0 8px; color:#b91c1c;">Free Trial Ended 🛑</h2>
+                        <p style="color:#374151; margin:0 0 12px;">Your 30-day free trial has expired. To keep using ShifaHub and access your store data, please select a subscription plan.</p>
+                        <p style="color:#374151;">Don't worry, your data is safe. Simply upgrade to pick up right where you left off.</p>
+                        <div style="margin-top:20px">${button('https://app.shifahub.pk/subscription', 'Upgrade to Premium', '#2563eb')}</div>
                         ${footerHtml}
                     </div>
                 </div>
             `
         },
         otp: {
-            subject: '🔐 Your Verification Code',
+            subject: 'Your ShifaHub Verification Code',
             html: `
                 <div style="${containerStyle}">
                     <div style="${cardStyle}">
                         ${headerHtml}
-                        <div style="padding: 32px; text-align: center;">
-                            <h2 style="margin: 0 0 12px; font-size: 20px; color: ${colors.slate};">Verify Identity</h2>
-                            <p style="color: ${colors.gray}; margin-bottom: 24px;">Use the code below to complete your verification.</p>
-                            <div style="background: #f1f5f9; padding: 24px; border-radius: 12px; font-size: 32px; font-weight: 800; letter-spacing: 4px; color: ${colors.primary};">
-                                ${data.otp || '000000'}
-                            </div>
-                            <p style="margin-top: 24px; color: ${colors.gray}; font-size: 12px;">Valid for 10 minutes.</p>
-                        </div>
+                        <h2 style="margin:0 0 8px; color:#0f172a;">Verify Your Email</h2>
+                        <p style="color:#374151; margin:0 0 12px;">Use the following verification code. It expires in 10 minutes.</p>
+                        <div style="font-size:22px; font-weight:700; background:#f8fafc; padding:12px; display:inline-block; border-radius:6px;">${data.otp || ''}</div>
+                        ${footerHtml}
+                    </div>
+                </div>
+            `
+        },
+        password_reset: {
+            subject: 'ShifaHub Password Reset',
+            html: `
+                <div style="${containerStyle}">
+                    <div style="${cardStyle}">
+                        ${headerHtml}
+                        <h2 style="margin:0 0 8px; color:#b91c1c;">Password Reset Request</h2>
+                        <p style="color:#374151; margin:0 0 12px;">We received a request to reset your password. This link expires in 1 hour.</p>
+                        <div style="margin-top:14px">${button(data.resetUrl || '#', 'Reset Password')}</div>
+                        <p style="margin-top:12px; color:#6b7280; font-size:13px;">If you didn't request this, please ignore this email.</p>
                         ${footerHtml}
                     </div>
                 </div>
@@ -302,107 +240,29 @@ export const getTemplate = (type, data) => {
                 <div style="${containerStyle}">
                     <div style="${cardStyle}">
                         ${headerHtml}
-                        <div style="padding: 32px;">
-                            <h2 style="margin: 0 0 16px; font-size: 20px; color: ${colors.slate};">${data.title}</h2>
-                            <p style="line-height: 1.6; color: ${colors.gray}; margin-bottom: 24px;">${data.message}</p>
-                            ${data.actionUrl ? buttonHelper(data.actionUrl, data.actionLabel || 'View Details') : ''}
-                        </div>
+                        <p style="color:#374151;">${data.message || ''}</p>
+                        ${data.actionUrl ? `<div style=\"margin-top:14px\">${button(data.actionUrl, data.actionLabel || 'View')}</div>` : ''}
                         ${footerHtml}
                     </div>
                 </div>
             `
         },
-        // ─── Security Templates ───
-        suspicious_login: {
-            subject: '🚨 Suspicious Login Detected on Your Account',
+        support_reply: {
+            subject: `Re: ${data.originalSubject || 'Your Inquiry'}`,
             html: `
                 <div style="${containerStyle}">
                     <div style="${cardStyle}">
                         ${headerHtml}
-                        <div style="padding: 32px;">
-                            <div style="background: #fff1f2; color: ${colors.rose}; padding: 12px; border-radius: 8px; font-weight: 700; font-size: 14px; margin-bottom: 20px; text-align: center;">
-                                🛡️ SECURITY ALERT
-                            </div>
-                            <h2 style="margin: 0 0 16px; font-size: 20px; color: ${colors.slate};">New Login From Unrecognized Device</h2>
-                            <p style="line-height: 1.6; color: ${colors.gray}; margin-bottom: 24px;">
-                                Hi <strong>${data.name || 'User'}</strong>, we detected a login to your account from an unrecognized device or location.
-                            </p>
-                            <div style="background: #f8fafc; padding: 20px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 24px;">
-                                <table style="width: 100%; font-size: 14px; color: ${colors.slate};">
-                                    <tr><td style="padding: 6px 0; font-weight: 600;">📍 Location</td><td style="text-align: right;">${data.city || 'Unknown'}, ${data.country || 'Unknown'}</td></tr>
-                                    <tr><td style="padding: 6px 0; font-weight: 600;">🌐 IP Address</td><td style="text-align: right;">${data.ip || 'Unknown'}</td></tr>
-                                    <tr><td style="padding: 6px 0; font-weight: 600;">💻 Device</td><td style="text-align: right;">${data.device || 'Unknown'}</td></tr>
-                                    <tr><td style="padding: 6px 0; font-weight: 600;">🕐 Time</td><td style="text-align: right;">${data.time || new Date().toLocaleString()}</td></tr>
-                                </table>
-                            </div>
-                            <p style="line-height: 1.6; color: ${colors.rose}; font-weight: 600; margin-bottom: 24px;">
-                                If this wasn't you, please reset your password immediately.
-                            </p>
-                            ${buttonHelper(process.env.FRONTEND_URL || 'https://app.shifahub.pk' + '/auth/forgot', 'Reset Password Now', colors.rose)}
+                        <h2 style="margin:0 0 8px; color:#0f172a;">Support Reply</h2>
+                        <p style="color:#374151; margin:0 0 16px;">Hi ${data.name || ''},</p>
+                        <div style="color:#111; font-size:15px; border-left:4px solid #2e659a; padding-left:16px; margin-bottom:24px; line-height:1.6;">
+                            ${data.replyText || ''}
                         </div>
-                        ${footerHtml}
-                    </div>
-                </div>
-            `
-        },
-        account_locked: {
-            subject: '🔒 Account Temporarily Locked',
-            html: `
-                <div style="${containerStyle}">
-                    <div style="${cardStyle}">
-                        ${headerHtml}
-                        <div style="padding: 32px; text-align: center;">
-                            <div style="font-size: 48px; margin-bottom: 16px;">🔒</div>
-                            <h2 style="margin: 0 0 16px; font-size: 20px; color: ${colors.slate};">Account Locked</h2>
-                            <p style="line-height: 1.6; color: ${colors.gray}; margin-bottom: 24px;">
-                                Hi <strong>${data.name || 'User'}</strong>, your account has been temporarily locked due to <strong>${data.attempts || 'multiple'}</strong> failed login attempts.
-                            </p>
-                            <div style="background: #fffbeb; border-left: 4px solid ${colors.amber}; padding: 16px; margin: 24px 0; border-radius: 0 8px 8px 0; text-align: left;">
-                                <p style="margin: 0; font-size: 14px; color: ${colors.slate}; font-weight: 600;">
-                                    ⏳ Your account will automatically unlock in <strong>${data.lockMinutes || 5} minutes</strong>.
-                                </p>
-                            </div>
-                            <p style="color: ${colors.gray}; font-size: 13px;">
-                                If you didn't attempt these logins, someone may be trying to access your account. Please reset your password.
-                            </p>
-                            ${buttonHelper(process.env.FRONTEND_URL || 'https://app.shifahub.pk' + '/auth/forgot', 'Reset Password', colors.amber)}
+                        <div style="background:#f8fafc; border-radius:10px; padding:20px; border:1px solid #eef2f6;">
+                            <p style="margin:0 0 10px; font-size:12px; font-weight:700; color:#64748b; text-transform:uppercase; tracking:0.05em;">Original Message (${new Date(data.date || Date.now()).toLocaleDateString()})</p>
+                            <p style="margin:0; font-size:14px; color:#475569; font-style:italic; line-height:1.5;">"${data.originalMessage || ''}"</p>
                         </div>
-                        ${footerHtml}
-                    </div>
-                </div>
-            `
-        },
-        ip_blocked: {
-            subject: '⛔ IP Address Auto-Blocked',
-            html: `
-                <div style="${containerStyle}">
-                    <div style="${cardStyle}">
-                        ${headerHtml}
-                        <div style="padding: 32px;">
-                            <div style="background: #fef2f2; color: ${colors.rose}; padding: 12px; border-radius: 8px; font-weight: 700; font-size: 14px; margin-bottom: 20px; text-align: center;">
-                                ⛔ IP AUTO-BLOCKED
-                            </div>
-                            <h2 style="margin: 0 0 16px; font-size: 20px; color: ${colors.slate};">Suspicious IP Blocked</h2>
-                            <p style="line-height: 1.6; color: ${colors.gray}; margin-bottom: 24px;">${data.message || ''}</p>
-                        </div>
-                        ${footerHtml}
-                    </div>
-                </div>
-            `
-        },
-        security_alert: {
-            subject: data.title || '🛡️ ShifaHub Security Alert',
-            html: `
-                <div style="${containerStyle}">
-                    <div style="${cardStyle}">
-                        ${headerHtml}
-                        <div style="padding: 32px;">
-                            <div style="background: #fff1f2; color: ${colors.rose}; padding: 12px; border-radius: 8px; font-weight: 700; font-size: 14px; margin-bottom: 20px; text-align: center;">
-                                🛡️ SECURITY ALERT
-                            </div>
-                            <h2 style="margin: 0 0 16px; font-size: 20px; color: ${colors.slate};">${data.title || 'Security Event'}</h2>
-                            <div style="line-height: 1.6; color: ${colors.gray}; margin-bottom: 24px;">${data.message || ''}</div>
-                        </div>
+                        <p style="margin:24px 0 0; color:#374151;">If you have any further questions, simply reply to this email or visit our dashboard.</p>
                         ${footerHtml}
                     </div>
                 </div>
@@ -410,19 +270,14 @@ export const getTemplate = (type, data) => {
         }
     };
 
+    // Normalize keys that map to same template
     const map = {
-        'low_stock': 'low_stock',
         'low-stock': 'low_stock',
-        'grace-period-started': 'grace_period_started',
-        'subscription-blocked': 'subscription_blocked',
-        'suspicious-login': 'suspicious_login',
-        'account-locked': 'account_locked',
-        'ip-blocked': 'ip_blocked',
-        'security-alert': 'security_alert'
+        'low stock': 'low_stock',
+        'subscription-expiring': 'subscription_expiring',
+        'out-of-stock': 'out_of_stock'
     };
 
-    const finalKey = map[key] || key;
+    const finalKey = map[key] || key || 'info';
     return templates[finalKey] || templates.info;
 };
-
-export default { sendEmail, getTemplate };
